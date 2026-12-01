@@ -581,6 +581,26 @@
       display: block;
     }
 
+    .type-badge {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background-color: rgba(9, 9, 11, 0.85);
+      backdrop-filter: blur(4px);
+      color: #ffffff;
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-size: 0.6rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+      z-index: 5;
+    }
+
     .empty-state {
       padding: 60px 20px;
       text-align: center;
@@ -1208,11 +1228,23 @@
         </button>
         <button id="nav-all" class="nav-item" onclick="store.dispatch({ type: 'SET_VIEW', payload: { view: 'all', category: null } })">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
-          All Books
+          All Items
+        </button>
+        <button id="nav-books" class="nav-item" onclick="store.dispatch({ type: 'SET_VIEW', payload: { view: 'books', category: null } })">
+          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+          Books
+        </button>
+        <button id="nav-audiobooks" class="nav-item" onclick="store.dispatch({ type: 'SET_VIEW', payload: { view: 'audiobooks', category: null } })">
+          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>
+          Audiobooks
+        </button>
+        <button id="nav-courses" class="nav-item" onclick="store.dispatch({ type: 'SET_VIEW', payload: { view: 'courses', category: null } })">
+          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polygon points="10 8 16 12 10 16 10 8"></polygon></svg>
+          Courses
         </button>
         <button id="nav-reading" class="nav-item" onclick="store.dispatch({ type: 'SET_VIEW', payload: { view: 'reading', category: null } })">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-          Reading
+          In Progress
         </button>
         <button id="nav-bookmarks" class="nav-item" onclick="store.dispatch({ type: 'SET_VIEW', payload: { view: 'bookmarks', category: null } })">
           <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
@@ -1263,7 +1295,7 @@
       <!-- Bottom Status Bar -->
       <footer class="status-bar">
         <div class="status-left">
-          <span id="status-count">0 Books</span>
+          <span id="status-count">0 Items</span>
           <span id="status-showing">Showing 0</span>
         </div>
         <div class="status-center" id="status-filter">No active filter</div>
@@ -1284,9 +1316,9 @@
         Keyboard Shortcuts
       </h2>
       <div class="help-grid">
-        <div class="help-row"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> <span>Navigate book cards</span></div>
+        <div class="help-row"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> <span>Navigate cards</span></div>
         <div class="help-row"><kbd>Space</kbd> <span>Toggle Inspector Drawer</span></div>
-        <div class="help-row"><kbd>Enter</kbd> <span>Open selected book reader</span></div>
+        <div class="help-row"><kbd>Enter</kbd> <span>Open selected book, audiobook, or course</span></div>
         <div class="help-row"><kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> <span>Focus Search</span></div>
         <div class="help-row"><kbd>Esc</kbd> <span>Close active Drawer or Modal</span></div>
         <div class="help-row"><kbd>?</kbd> <span>Toggle this shortcuts guide</span></div>
@@ -1326,6 +1358,38 @@
           console.error("Storage save failed:", e);
         }
       }
+    }
+
+    // --- 1b. Item types (books, audiobooks, courses) ---
+    const ITEM_TYPES = {
+      book: { label: "O'Reilly Book", plural: 'books', start: 'Read Now', resume: 'Continue Reading' },
+      audiobook: { label: 'Audiobook', plural: 'audiobooks', start: 'Listen Now', resume: 'Continue Listening' },
+      course: { label: 'Video Course', plural: 'courses', start: 'Watch Now', resume: 'Continue Watching' }
+    };
+    const VIEW_TYPES = { books: 'book', audiobooks: 'audiobook', courses: 'course' };
+    const TYPE_ICONS = {
+      audiobook: `<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>`,
+      course: `<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polygon points="10 8 16 12 10 16 10 8"></polygon></svg>`
+    };
+
+    function typeInfo(item) {
+      return ITEM_TYPES[item.type] || ITEM_TYPES.book;
+    }
+
+    function openUrlFor(item) {
+      return item.type === 'book' || !item.type
+        ? `/${item.folder}/book/index.html`
+        : `/player.html?folder=${encodeURIComponent(item.folder)}`;
+    }
+
+    // Folder names and tags can contain quotes, so inline onclick arguments go through
+    // JSON.stringify (valid JS) and then HTML-escaping (valid inside a double-quoted attribute).
+    function jsArg(value) {
+      return JSON.stringify(value)
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
     }
 
     // --- 2. Search Indexer ---
@@ -1421,6 +1485,8 @@
           if (cat) {
             result = result.filter(b => b.categories.includes(cat));
           }
+        } else if (VIEW_TYPES[view]) {
+          result = result.filter(b => b.type === VIEW_TYPES[view]);
         }
 
         // 2. Filter by search
@@ -1499,7 +1565,7 @@
       }
 
       get recentlyPublished() {
-        return [...this.state.books].sort((a, b) => {
+        return this.state.books.filter(b => b.type === 'book').sort((a, b) => {
           const da = a.date || a.year || '';
           const db = b.date || b.year || '';
           return db.localeCompare(da);
@@ -1529,11 +1595,25 @@
             ? b.category.split(/[,;|]/).map(c => c.trim()).filter(Boolean)
             : [];
 
+          const type = b.type || 'book';
+
+          // The player saves media progress next to the media files; the server reports it here.
+          if (type !== 'book' && (b.progress > 0 || this.state.readingStates.has(b.folder))) {
+            const prev = this.state.readingStates.get(b.folder) || { progress: 0, bookmarked: false, completed: false, lastOpened: 0 };
+            this.state.readingStates.set(b.folder, {
+              ...prev,
+              progress: b.progress || 0,
+              completed: b.progress === 100,
+              lastOpened: Math.max(prev.lastOpened || 0, b.last_played || 0)
+            });
+          }
+
           const rs = this.state.readingStates.get(b.folder);
           const categories = rs && rs.categories ? rs.categories : defaultCategories;
 
           return {
             ...b,
+            type,
             author,
             publisher,
             defaultCategories,
@@ -1789,10 +1869,9 @@
     // Sidebar active item classes
     function renderSidebarNavigation(state) {
       const view = state.ui.currentView;
-      document.getElementById('nav-home').classList.toggle('active', view === 'home');
-      document.getElementById('nav-all').classList.toggle('active', view === 'all');
-      document.getElementById('nav-reading').classList.toggle('active', view === 'reading');
-      document.getElementById('nav-bookmarks').classList.toggle('active', view === 'bookmarks');
+      ['home', 'all', 'books', 'audiobooks', 'courses', 'reading', 'bookmarks'].forEach(v => {
+        document.getElementById(`nav-${v}`).classList.toggle('active', view === v);
+      });
     }
 
     // Dynamic Status Bar update
@@ -1802,11 +1881,12 @@
       const view = state.ui.currentView;
       const sort = state.preferences.sort;
 
-      document.getElementById('status-count').textContent = `${total} Books`;
+      document.getElementById('status-count').textContent = `${total} Items`;
       document.getElementById('status-showing').textContent = `Showing ${showing}`;
 
       let filterText = "No active filter";
-      if (view === 'reading') filterText = "Filter: Currently Reading";
+      if (VIEW_TYPES[view]) filterText = `Filter: ${view.charAt(0).toUpperCase()}${view.slice(1)}`;
+      else if (view === 'reading') filterText = "Filter: In Progress";
       else if (view === 'bookmarks') filterText = "Filter: Bookmarked";
       else if (view === 'category' && state.ui.activeCategory) filterText = `Filter: Category "${state.ui.activeCategory}"`;
       if (state.ui.searchQuery) filterText += ` + Search "${state.ui.searchQuery}"`;
@@ -1849,12 +1929,18 @@
       if (hr >= 12 && hr < 17) greetWord = "Good Afternoon";
       else if (hr >= 17) greetWord = "Good Evening";
 
-      const totalCount = state.books.length;
+      const countParts = Object.entries(ITEM_TYPES)
+        .map(([type, info]) => [state.books.filter(b => b.type === type).length, info.plural])
+        .filter(([count]) => count > 0)
+        .map(([count, plural]) => `<strong>${count} ${plural}</strong>`);
+      const countText = countParts.length > 1
+        ? `${countParts.slice(0, -1).join(', ')} and ${countParts[countParts.length - 1]}`
+        : (countParts[0] || '<strong>0 items</strong>');
       const greeting = document.createElement('div');
       greeting.className = 'greeting-section';
       greeting.innerHTML = `
         <h2 class="greeting-title">${greetWord}, Vicky</h2>
-        <div class="greeting-subtitle">Your personal bookshelf has <strong>${totalCount} books</strong> ready for offline reading.</div>
+        <div class="greeting-subtitle">Your personal library has ${countText} ready offline.</div>
       `;
       homeViewDiv.appendChild(greeting);
 
@@ -1867,7 +1953,7 @@
       if (continuing.length > 0) {
         const contSection = document.createElement('div');
         contSection.className = 'home-section';
-        contSection.innerHTML = `<h3 class="section-title">Continue Reading</h3>`;
+        contSection.innerHTML = `<h3 class="section-title">Pick Up Where You Left Off</h3>`;
         
         const shelf = document.createElement('div');
         shelf.className = 'shelf-container';
@@ -1943,8 +2029,8 @@
       if (books.length === 0) {
         workspace.innerHTML = `
           <div class="empty-state">
-            <h3>No matching books found</h3>
-            <div>Clear search queries or filters to see all available books.</div>
+            <h3>No matching items found</h3>
+            <div>Clear search queries or filters to see everything in your library.</div>
           </div>
         `;
         return;
@@ -2001,11 +2087,18 @@
         img.setAttribute('decoding', 'async');
         img.onerror = () => {
           img.style.display = 'none';
-          coverContainer.appendChild(createFallbackCover(book.title));
+          coverContainer.appendChild(createFallbackCover(book.title, typeInfo(book).label));
         };
         coverContainer.appendChild(img);
       } else {
-        coverContainer.appendChild(createFallbackCover(book.title));
+        coverContainer.appendChild(createFallbackCover(book.title, typeInfo(book).label));
+      }
+      if (TYPE_ICONS[book.type]) {
+        const badge = document.createElement('div');
+        badge.className = 'type-badge';
+        badge.innerHTML = `${TYPE_ICONS[book.type]} ${book.track_count}`;
+        badge.title = `${typeInfo(book).label}, ${book.track_count} tracks`;
+        coverContainer.appendChild(badge);
       }
       card.appendChild(coverContainer);
 
@@ -2020,7 +2113,9 @@
 
       const meta = document.createElement('div');
       meta.className = 'card-meta';
-      meta.textContent = book.author || 'Unknown Author';
+      meta.textContent = book.type === 'book'
+        ? (book.author || 'Unknown Author')
+        : `${typeInfo(book).label} · ${book.track_count} ${book.type === 'audiobook' ? 'chapters' : 'videos'}`;
       info.appendChild(meta);
 
       if (progressState && progressState.progress > 0) {
@@ -2044,7 +2139,7 @@
       return card;
     }
 
-    function createFallbackCover(titleText) {
+    function createFallbackCover(titleText, badgeText = "O'Reilly Book") {
       const fallback = document.createElement('div');
       fallback.className = 'cover-fallback';
       const t = document.createElement('div');
@@ -2053,7 +2148,7 @@
       fallback.appendChild(t);
       const b = document.createElement('div');
       b.className = 'cover-fallback-badge';
-      b.textContent = "O'Reilly Book";
+      b.textContent = badgeText;
       fallback.appendChild(b);
       return fallback;
     }
@@ -2094,6 +2189,9 @@
       if (!book) return;
 
       const progressState = state.readingStates.get(book.folder) || { progress: 0, bookmarked: false, completed: false, lastOpened: 0 };
+      const info = typeInfo(book);
+      const isBook = book.type === 'book';
+      const folderArg = jsArg(book.folder);
 
       // Compute Related Books scoring
       const relatedCandidates = state.books.filter(b => b.folder !== book.folder).map(b => {
@@ -2127,12 +2225,12 @@
               }
               <div class="cover-fallback" style="${book.cover_url ? 'display:none;' : ''}">
                 <div class="cover-fallback-title">${book.title}</div>
-                <div class="cover-fallback-badge">O'Reilly</div>
+                <div class="cover-fallback-badge">${info.label}</div>
               </div>
             </div>
             <div class="drawer-hero-meta">
               <div class="drawer-title" title="${book.title}">${book.title}</div>
-              <div class="drawer-author">${book.author || 'Unknown Author'}</div>
+              <div class="drawer-author">${isBook ? (book.author || 'Unknown Author') : info.label}</div>
               ${book.categories.length > 0 ? `<div class="drawer-badge">${book.categories[0]}</div>` : ''}
             </div>
           </div>
@@ -2148,14 +2246,24 @@
               <div class="drawer-tags-list" id="drawer-tags-list"></div>
               <div class="drawer-tag-input-wrapper">
                 <input type="text" id="add-tag-input" class="tag-input" placeholder="Add custom tag...">
-                <button class="tag-add-btn" onclick="addCustomTag('${book.folder}')">+</button>
+                <button class="tag-add-btn" onclick="addCustomTag(${folderArg})">+</button>
               </div>
             </div>
           </div>
 
           <div class="drawer-section">
-            <span class="drawer-section-title">Book Metadata</span>
+            <span class="drawer-section-title">${isBook ? 'Book' : info.label} Metadata</span>
             <div class="drawer-metadata-grid">
+              ${isBook ? '' : `
+              <div class="metadata-item">
+                <span class="metadata-label">Type</span>
+                <span class="metadata-value">${info.label}</span>
+              </div>
+              <div class="metadata-item">
+                <span class="metadata-label">${book.type === 'audiobook' ? 'Chapters' : 'Videos'}</span>
+                <span class="metadata-value">${book.track_count}</span>
+              </div>`}
+              ${isBook ? `
               <div class="metadata-item">
                 <span class="metadata-label">Publisher</span>
                 <span class="metadata-value">${book.publisher || 'Unknown'}</span>
@@ -2167,7 +2275,7 @@
               <div class="metadata-item">
                 <span class="metadata-label">Year</span>
                 <span class="metadata-value">${book.year || 'Unknown'}</span>
-              </div>
+              </div>` : ''}
               <div class="metadata-item">
                 <span class="metadata-label">Folder ID</span>
                 <span class="metadata-value" style="word-break: break-all; font-family: monospace; font-size: 0.72rem;">${book.folder}</span>
@@ -2176,31 +2284,39 @@
           </div>
 
           <div class="drawer-actions">
-            <a href="/${book.folder}/book/index.html" target="_blank" class="drawer-primary-btn" onclick="store.dispatch({ type: 'UPDATE_PROGRESS', payload: { folder: '${book.folder}', progress: ${progressState.progress || 1} } })">
-              ${progressState.progress > 0 ? 'Continue Reading' : 'Read Now'}
+            <a href="${openUrlFor(book)}" target="_blank" class="drawer-primary-btn" onclick="store.dispatch({ type: 'UPDATE_PROGRESS', payload: { folder: ${folderArg}, progress: ${progressState.progress || 1} } })">
+              ${progressState.progress > 0 ? info.resume : info.start}
             </a>
-            
+
             <div class="drawer-secondary-buttons">
-              <button class="drawer-secondary-btn" onclick="store.dispatch({ type: 'TOGGLE_BOOKMARK', payload: { folder: '${book.folder}' } })">
+              <button class="drawer-secondary-btn" onclick="store.dispatch({ type: 'TOGGLE_BOOKMARK', payload: { folder: ${folderArg} } })">
                 <svg width="14" height="14" fill="${progressState.bookmarked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="margin-right:2px;"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
                 ${progressState.bookmarked ? 'Bookmarked' : 'Bookmark'}
               </button>
-              <button class="drawer-secondary-btn" onclick="store.dispatch({ type: 'UPDATE_PROGRESS', payload: { folder: '${book.folder}', progress: ${progressState.progress === 100 ? 0 : 100} } })">
+              ${isBook ? `
+              <button class="drawer-secondary-btn" onclick="store.dispatch({ type: 'UPDATE_PROGRESS', payload: { folder: ${folderArg}, progress: ${progressState.progress === 100 ? 0 : 100} } })">
                 <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="margin-right:2px;"><polyline points="20 6 9 17 4 12"></polyline></svg>
                 ${progressState.progress === 100 ? 'Reset Progress' : 'Mark Completed'}
-              </button>
+              </button>` : ''}
             </div>
 
+            ${isBook ? `
             <div class="drawer-progress-slider-container">
               <div class="progress-slider-header">
                 <span>Reading Progress</span>
                 <span id="slider-val">${progressState.progress}%</span>
               </div>
-              <input type="range" class="progress-slider" min="0" max="100" value="${progressState.progress}" 
+              <input type="range" class="progress-slider" min="0" max="100" value="${progressState.progress}"
                 oninput="document.getElementById('slider-val').textContent = this.value + '%'"
-                onchange="store.dispatch({ type: 'UPDATE_PROGRESS', payload: { folder: '${book.folder}', progress: parseInt(this.value) } })"
+                onchange="store.dispatch({ type: 'UPDATE_PROGRESS', payload: { folder: ${folderArg}, progress: parseInt(this.value) } })"
               >
-            </div>
+            </div>` : `
+            <div class="drawer-progress-slider-container">
+              <div class="progress-slider-header">
+                <span>Completed ${book.type === 'audiobook' ? 'chapters' : 'videos'}</span>
+                <span>${progressState.progress}%</span>
+              </div>
+            </div>`}
           </div>
 
           ${related.length > 0 ? `
@@ -2208,7 +2324,7 @@
               <span class="drawer-section-title">Related Books</span>
               <div class="related-books-grid">
                 ${related.map(r => `
-                  <div class="related-item-card" onclick="store.dispatch({ type: 'SELECT_BOOK', payload: { folder: '${r.folder}', index: null } }); store.dispatch({ type: 'SET_DRAWER', payload: { open: true, folder: '${r.folder}' } });">
+                  <div class="related-item-card" onclick="store.dispatch({ type: 'SELECT_BOOK', payload: { folder: ${jsArg(r.folder)}, index: null } }); store.dispatch({ type: 'SET_DRAWER', payload: { open: true, folder: ${jsArg(r.folder)} } });">
                     <div class="related-cover">
                       ${r.cover_url ? `<img class="related-cover-img" src="${r.cover_url}" alt="${r.title}">` : ''}
                     </div>
@@ -2230,7 +2346,7 @@
         tagsListEl.innerHTML = book.categories.map(cat => `
           <span class="tag-chip">
             ${cat}
-            <button class="tag-remove-btn" onclick="removeCustomTag('${book.folder}', '${cat}')">&times;</button>
+            <button class="tag-remove-btn" onclick="removeCustomTag(${jsArg(book.folder)}, ${jsArg(cat)})">&times;</button>
           </span>
         `).join('');
       }
@@ -2312,7 +2428,7 @@
         const currentIdx = store.state.ui.selectedIndex;
         if (currentIdx !== null && visible[currentIdx]) {
           e.preventDefault();
-          const targetUrl = `/${visible[currentIdx].folder}/book/index.html`;
+          const targetUrl = openUrlFor(visible[currentIdx]);
           store.dispatch({ type: 'UPDATE_PROGRESS', payload: { folder: visible[currentIdx].folder, progress: store.state.readingStates.get(visible[currentIdx].folder)?.progress || 1 } });
           window.open(targetUrl, '_blank');
         }

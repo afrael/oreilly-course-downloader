@@ -12,6 +12,7 @@ from .course_scraper import CourseStructureScraper
 from .media_resolver import MediaUrlResolver
 from .downloader import DownloaderService
 from .epub import BookDownloaderService
+from .library_templates import update_offline_library
 from .models import Course, build_course
 from .utils import PathManager
 
@@ -169,6 +170,7 @@ class CourseStrategy(ContentStrategy):
             course_dir,
             is_audio_only=False,
         )
+        update_offline_library(context.downloader.output_dir)
         return True
 
 
@@ -252,6 +254,7 @@ class AudiobookStrategy(ContentStrategy):
             course_dir,
             is_audio_only=True,
         )
+        update_offline_library(context.downloader.output_dir)
         return True
 
 

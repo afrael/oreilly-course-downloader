@@ -20,13 +20,7 @@ from .templates import (
     FORMATTING_OVERRIDES,
     WEB_VIEWER_HTML_TEMPLATE
 )
-from .library_templates import (
-    ORM_ICONS_CSS_TEMPLATE,
-    LIBRARY_INDEX_HTML_TEMPLATE,
-    LIBRARY_SERVE_PY_TEMPLATE,
-    LIBRARY_BAT_LAUNCHER_TEMPLATE,
-    LIBRARY_SH_LAUNCHER_TEMPLATE
-)
+from .library_templates import ORM_ICONS_CSS_TEMPLATE, write_library_files
 
 init(autoreset=True)
 
@@ -506,29 +500,7 @@ class BookDownloaderService:
 
                     # Write Unified Library Dashboard files in the parent directory (downloads/books/)
                     library_dir = os.path.dirname(os.path.dirname(book_root_dir))
-                    os.makedirs(library_dir, exist_ok=True)
-                    
-                    lib_index_path = os.path.join(library_dir, "index.html")
-                    with open(lib_index_path, "w", encoding="utf-8") as f:
-                        f.write(LIBRARY_INDEX_HTML_TEMPLATE)
-                        
-                    lib_serve_path = os.path.join(library_dir, "serve_library.py")
-                    with open(lib_serve_path, "w", encoding="utf-8") as f:
-                        f.write(LIBRARY_SERVE_PY_TEMPLATE)
-                        
-                    lib_bat_path = os.path.join(library_dir, "start_library.bat")
-                    with open(lib_bat_path, "w", encoding="utf-8") as f:
-                        f.write(LIBRARY_BAT_LAUNCHER_TEMPLATE)
-                        
-                    lib_sh_path = os.path.join(library_dir, "start_library.sh")
-                    with open(lib_sh_path, "w", encoding="utf-8") as f:
-                        f.write(LIBRARY_SH_LAUNCHER_TEMPLATE)
-                        
-                    try:
-                        os.chmod(lib_sh_path, 0o755)
-                        os.chmod(lib_serve_path, 0o755)
-                    except Exception:
-                        pass
+                    write_library_files(library_dir)
 
                     Logger.success(f"Successfully created interactive web viewer assets under: {book_assets_dir}")
                     Logger.success(f"Unified Library Dashboard created/updated at: {library_dir}")

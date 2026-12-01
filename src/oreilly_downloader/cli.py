@@ -30,6 +30,7 @@ from .core.strategies import ExecutionContext, StrategyDispatcher
 from .core.epub import BookDownloaderService
 from .core.config import DownloaderConfig
 from .core.orchestrator import CourseOrchestrator
+from .core.library_templates import update_offline_library
 
 
 def _handle_authentication(
@@ -101,7 +102,7 @@ def _validate_arguments(args, parser):
 
     if not args.manual_login and not args.auto_signup and not args.on24_vtt and not args.url and not getattr(args, "batch", None):
         parser.error(
-            "The course URL or --batch file is required unless using --manual-login, --auto-signup or --on24-vtt"
+            "The course URL or --batch file is required unless using --manual-login, --auto-signup, --on24-vtt or --rebuild-library"
         )
 
 class CustomArgumentParser(argparse.ArgumentParser):
@@ -255,6 +256,11 @@ def main():
         default=DownloaderConfig.cooling_period,
         help=f"Cooling period in seconds between batch downloads (default: {DownloaderConfig.cooling_period}s).\n[Optional]",
     )
+    dl_group.add_argument(
+        "--rebuild-library",
+        action="store_true",
+        help="Rewrite the offline library files in <output-dir>/books without downloading anything.\n[Optional]",
+    )
 
     # 5. Browser & Run Options
     run_group = parser.add_argument_group("Browser & Execution Settings")
@@ -307,6 +313,10 @@ def main():
 
     if args.on24_vtt:
         _handle_on24_vtt(args.on24_vtt, args.event_name, args.output_dir)
+        return
+
+    if args.rebuild_library:
+        update_offline_library(args.output_dir)
         return
 
     _validate_arguments(args, parser)
