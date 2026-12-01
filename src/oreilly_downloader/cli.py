@@ -29,6 +29,7 @@ from .core.utils import PathManager, SanityUtils, sync_browser_cookies
 from .core.strategies import ExecutionContext, StrategyDispatcher
 from .core.epub import BookDownloaderService
 from .core.config import DownloaderConfig
+from .core.vtt import VttProcessor
 from .core.orchestrator import CourseOrchestrator
 from .core.library_templates import update_offline_library
 
