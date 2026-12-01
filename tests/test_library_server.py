@@ -1,6 +1,7 @@
 import http.client
 import importlib.resources
 import json
+import os
 import threading
 import types
 
@@ -109,6 +110,97 @@ def test_resolve_media_path_confines_to_media_folder(downloads):
 def test_media_item_dir_rejects_bad_folders(downloads, folder):
     with pytest.raises((PermissionError, FileNotFoundError)):
         srv.media_item_dir(str(downloads / "books"), folder)
+
+
+def make_book(root, files, opf=None):
+    book = root / "book"
+    for rel, content in files.items():
+        (book / rel).parent.mkdir(parents=True, exist_ok=True)
+        (book / rel).write_text(content, encoding="utf-8")
+    if opf is not None:
+        (book / "content.opf").write_text(f"<package><manifest>{opf}</manifest></package>", encoding="utf-8")
+    return book
+
+
+def cover_of(book):
+    return srv.find_cover(str(book))
+
+
+def test_find_cover_is_relative_when_library_is_behind_a_link(tmp_path):
+    real = tmp_path / "real"
+    make_book(real, {"Images/cover0001.jpg": ""},
+              '<meta name="cover" content="c"/><item id="c" href="Images/cover0001.jpg" media-type="image/jpeg"/>')
+    link = tmp_path / "link"
+    try:
+        os.symlink(real, link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not permitted here")
+    assert srv.find_cover(str(link / "book")) == "Images/cover0001.jpg"
+
+
+def test_find_cover_prefers_legacy_path(tmp_path):
+    book = make_book(tmp_path, {"assets/cover.png": "", "images/other.jpg": ""},
+                     '<item id="c" href="images/other.jpg" media-type="image/jpeg" properties="cover-image"/>')
+    assert cover_of(book) == "assets/cover.png"
+
+
+def test_find_cover_epub3_cover_image_property(tmp_path):
+    book = make_book(tmp_path, {"images/978.jpg": ""},
+                     '<item properties="cover-image" href="images/978.jpg" id="x" media-type="image/jpeg"/>')
+    assert cover_of(book) == "images/978.jpg"
+
+
+def test_find_cover_epub2_meta(tmp_path):
+    book = make_book(tmp_path, {"Images/cover0001.jpg": ""},
+                     '<meta name="cover" content="cov"/><item id="cov" href="Images/cover0001.jpg" media-type="image/jpeg"/>')
+    assert cover_of(book) == "Images/cover0001.jpg"
+
+
+def test_find_cover_reads_cover_page_relative_to_page(tmp_path):
+    book = make_book(tmp_path, {
+        "xhtml/cover.xhtml": '<html><body><img role="doc-cover" src="../images/front.jpg"/></body></html>',
+        "images/front.jpg": "",
+    }, '<item id="html-cover-page" href="xhtml/cover.xhtml" media-type="application/xhtml+xml"/>')
+    assert cover_of(book) == "images/front.jpg"
+
+
+def test_find_cover_without_opf_uses_cover_page(tmp_path):
+    book = make_book(tmp_path, {"cover.html": '<img src="graphics/9780.jpg">', "graphics/9780.jpg": ""})
+    assert cover_of(book) == "graphics/9780.jpg"
+
+
+def test_find_cover_ignores_missing_and_escaping_hrefs(tmp_path):
+    (tmp_path / "secret.jpg").write_text("", encoding="utf-8")
+    book = make_book(tmp_path, {"cover.html": '<img src="../../secret.jpg">'},
+                     '<item properties="cover-image" href="nope.jpg" media-type="image/jpeg"/>')
+    assert srv.find_cover(str(book)) is None
+
+
+def test_borrow_book_covers_matches_longest_whole_title():
+    books = [
+        {"type": "book", "folder": "data/AI Engineering", "title": "AI Engineering", "cover_url": "/ai-eng.png"},
+        {"type": "book", "folder": "data/AI Agents in Action", "title": "AI Agents in Action", "cover_url": "/agents.png"},
+        {"type": "book", "folder": "data/Designing Data-Intensive Applications, 2nd Edition",
+         "title": "Designing Data-Intensive Applications", "cover_url": "/ddia.png"},
+        {"type": "book", "folder": "data/AI", "title": "AI", "cover_url": "/too-short.png"},
+    ]
+    items = [
+        {"type": "audiobook", "title": "Chapter 4 - AI Engineering", "cover_url": ""},
+        {"type": "audiobook", "title": "Chapter 1. The rise of AI agents - AI Agents in Action, Second Edition", "cover_url": ""},
+        {"type": "audiobook", "title": "Chapter 1 - Designing Data-Intensive Applications, 2nd Edition", "cover_url": ""},
+        {"type": "audiobook", "title": "AI Systems Performance Engineering", "cover_url": ""},
+        {"type": "audiobook", "title": "Has Own", "cover_url": "/own.jpg"},
+        {"type": "course", "title": "AI Engineering", "cover_url": ""},
+    ]
+    covers = [i["cover_url"] for i in srv.borrow_book_covers(items, books)]
+    assert covers == ["/ai-eng.png", "/agents.png", "/ddia.png", "", "/own.jpg", ""]
+
+
+def test_scan_media_reports_cover_jpg(downloads):
+    (downloads / "courses" / "Course A" / "cover.jpg").write_bytes(b"jpg")
+    items = {i["folder"]: i for i in srv.scan_media(str(downloads / "books"))}
+    assert items["courses/Course A"]["cover_url"] == "/courses/Course%20A/cover.jpg"
+    assert items["audiobooks/Audio B"]["cover_url"] == ""
 
 
 @pytest.fixture

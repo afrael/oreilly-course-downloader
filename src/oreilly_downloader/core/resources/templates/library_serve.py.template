@@ -145,6 +145,7 @@ def scan_media(root):
                 continue
             progress = read_progress(item_dir)
             noun = "chapters" if kind == "audiobook" else "videos"
+            has_cover = os.path.isfile(os.path.join(item_dir, "cover.jpg"))
             items.append({
                 "type": kind,
                 "folder": f"{prefix}/{name}",
@@ -155,11 +156,41 @@ def scan_media(root):
                 "year": "",
                 "description": f"{len(tracks)} {noun} available offline.",
                 "category": "",
-                "cover_url": "",
+                "cover_url": "/" + urllib.parse.quote(f"{prefix}/{name}/cover.jpg") if has_cover else "",
                 "track_count": len(tracks),
                 "progress": progress_percent(progress, tracks),
                 "last_played": progress.get("updated") or 0,
             })
+    return items
+
+
+def _normalize_title(text):
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text.lower()).split())
+
+
+def borrow_book_covers(items, books):
+    """Gives audiobooks without a cover the cover of the downloaded book whose title they contain.
+
+    Matching is whole-word containment on normalized titles. The longest matching title wins,
+    and titles under 8 characters are ignored so short names like "AI" don't match everything.
+    """
+    candidates = []
+    for book in books:
+        if not book.get("cover_url"):
+            continue
+        for name in {book.get("title", ""), book.get("folder", "").rsplit("/", 1)[-1]}:
+            norm = _normalize_title(name)
+            if len(norm) >= 8:
+                candidates.append((norm, book["cover_url"]))
+    candidates.sort(key=lambda c: len(c[0]), reverse=True)
+    for item in items:
+        if item.get("type") != "audiobook" or item.get("cover_url"):
+            continue
+        title = f" {_normalize_title(item.get('title', ''))} "
+        for norm, cover_url in candidates:
+            if f" {norm} " in title:
+                item["cover_url"] = cover_url
+                break
     return items
 
 
@@ -185,6 +216,110 @@ def media_detail(root, folder):
         "tracks": tracks,
         "progress": read_progress(item_dir),
     }
+
+
+# Well-known cover locations, checked first so books that already had covers keep the same one.
+LEGACY_COVER_PATHS = [
+    f"{folder}/{name}.{ext}"
+    for folder in ("assets", "Images", "images")
+    for name in ("cover", "Cover")
+    for ext in ("png", "jpg", "jpeg")
+]
+
+
+def _tag_attrs(tag):
+    return {k.lower(): v for k, _, v in re.findall(r'([\w:-]+)\s*=\s*(["\'])(.*?)\2', tag, re.DOTALL)}
+
+
+def _file_in(book_dir, base_dir, href):
+    """Resolves an EPUB href against base_dir. Returns the path only if it's a file inside book_dir."""
+    if not href:
+        return None
+    path = os.path.realpath(os.path.join(base_dir, urllib.parse.unquote(href.split("#")[0])))
+    try:
+        inside = os.path.commonpath([book_dir, path]) == book_dir
+    except ValueError:
+        inside = False
+    return path if inside and os.path.isfile(path) else None
+
+
+def _first_image_in_page(book_dir, page_path):
+    try:
+        with open(page_path, "r", encoding="utf-8", errors="ignore") as f:
+            html = f.read()
+    except OSError:
+        return None
+    for tag in re.findall(r"<(?:img|image)\b[^>]*>", html, re.IGNORECASE):
+        attrs = _tag_attrs(tag)
+        src = attrs.get("src") or attrs.get("xlink:href") or attrs.get("href")
+        found = _file_in(book_dir, os.path.dirname(page_path), src)
+        if found:
+            return found
+    return None
+
+
+def find_cover(book_dir):
+    """Finds a book's cover image. Returns its '/'-separated path relative to book_dir, or None.
+
+    Order: legacy well-known paths, the OPF cover-image item (EPUB 3), the OPF
+    <meta name="cover"> item (EPUB 2), then the first image on the cover page.
+    """
+    # Lookups use resolved paths for the containment checks. The result is made relative
+    # to the resolved book_dir, so callers never mix resolved and unresolved paths
+    # (e.g. when the library sits behind a symlink or junction).
+    real_dir = os.path.realpath(book_dir)
+    found = _find_cover_path(real_dir)
+    return os.path.relpath(found, real_dir).replace(os.sep, "/") if found else None
+
+
+def _find_cover_path(book_dir):
+    if not os.path.isdir(book_dir):
+        return None
+    for rel in LEGACY_COVER_PATHS:
+        found = _file_in(book_dir, book_dir, rel)
+        if found:
+            return found
+
+    opf_files = sorted(f for f in os.listdir(book_dir) if f.endswith(".opf"))
+    items, cover_meta = [], None
+    if opf_files:
+        try:
+            with open(os.path.join(book_dir, opf_files[0]), "r", encoding="utf-8", errors="ignore") as f:
+                opf = f.read()
+        except OSError:
+            opf = ""
+        items = [_tag_attrs(t) for t in re.findall(r"<item\b[^>]*>", opf, re.IGNORECASE)]
+        for meta in re.findall(r"<meta\b[^>]*>", opf, re.IGNORECASE):
+            attrs = _tag_attrs(meta)
+            if attrs.get("name", "").lower() == "cover":
+                cover_meta = attrs.get("content")
+
+    def is_image(item):
+        return item.get("media-type", "").startswith("image/")
+
+    def is_page(item):
+        return "html" in item.get("media-type", "")
+
+    for item in items:
+        if "cover-image" in item.get("properties", "").split() and is_image(item):
+            found = _file_in(book_dir, book_dir, item.get("href"))
+            if found:
+                return found
+    if cover_meta:
+        for item in items:
+            if item.get("id") == cover_meta and is_image(item):
+                found = _file_in(book_dir, book_dir, item.get("href"))
+                if found:
+                    return found
+
+    pages = [i.get("href") for i in items if is_page(i) and "cover" in (i.get("id", "") + i.get("href", "")).lower()]
+    pages += ["cover.xhtml", "cover.html", "Cover.xhtml", "xhtml/cover.xhtml"]
+    for href in pages:
+        page = _file_in(book_dir, book_dir, href)
+        found = page and _first_image_in_page(book_dir, page)
+        if found:
+            return found
+    return None
 
 
 class OReillyLibraryRequestHandler(http.server.SimpleHTTPRequestHandler):
@@ -400,28 +535,10 @@ class OReillyLibraryRequestHandler(http.server.SimpleHTTPRequestHandler):
                                     year = year_match.group(0)
                                     
                             cover_url = ""
-                            candidates = [
-                                "book/assets/cover.png",
-                                "book/assets/cover.jpg",
-                                "book/assets/cover.jpeg",
-                                "book/Images/cover.png",
-                                "book/Images/cover.jpg",
-                                "book/Images/cover.jpeg",
-                                "book/Images/Cover.png",
-                                "book/Images/Cover.jpg",
-                                "book/Images/Cover.jpeg",
-                                "book/images/cover.png",
-                                "book/images/cover.jpg",
-                                "book/images/cover.jpeg",
-                                "book/images/Cover.png",
-                                "book/images/Cover.jpg",
-                                "book/images/Cover.jpeg"
-                            ]
-                            for candidate in candidates:
-                                if os.path.exists(os.path.join(folder_path, candidate)):
-                                    cover_url = f"/data/{urllib.parse.quote(folder)}/{candidate.replace(os.path.sep, '/')}"
-                                    break
-                                
+                            cover_rel = find_cover(book_dir)
+                            if cover_rel:
+                                cover_url = f"/data/{urllib.parse.quote(folder)}/book/{urllib.parse.quote(cover_rel)}"
+
                             books.append({
                                 "type": "book",
                                 "folder": f"data/{folder}",
@@ -434,7 +551,7 @@ class OReillyLibraryRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 "category": category,
                                 "cover_url": cover_url
                             })
-            books.extend(scan_media(os.path.abspath(".")))
+            books.extend(borrow_book_covers(scan_media(os.path.abspath(".")), books))
             body = json.dumps(books).encode('utf-8')
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")

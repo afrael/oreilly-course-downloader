@@ -16,6 +16,52 @@ from .utils import PathManager
 init(autoreset=True)
 
 
+def generate_course_cover(course_dir: str, ffmpeg_path: str = "ffmpeg") -> Optional[str]:
+    """Saves one frame of the course's first video as cover.jpg for the offline library.
+
+    An existing cover.jpg is kept, so a hand-picked image is never overwritten.
+    Returns the cover path, or None when there is no video or ffmpeg can't grab a frame.
+    """
+    cover = os.path.join(course_dir, "cover.jpg")
+    if os.path.isfile(cover):
+        return cover
+    videos = [
+        os.path.join(dirpath, name)
+        for dirpath, _, names in os.walk(course_dir)
+        for name in names
+        if name.lower().endswith(".mp4")
+    ]
+    if not videos:
+        return None
+
+    # Natural sort, so "2 - x" comes before "10 - x", matching the library playlist order.
+    def natural_key(path: str):
+        rel = os.path.relpath(path, course_dir)
+        return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", rel)]
+
+    first_video = min(videos, key=natural_key)
+
+    # Later timestamps skip black intro frames. Short videos fall back to earlier ones,
+    # because seeking past the end makes ffmpeg write an empty file.
+    for seconds in (30, 5, 0):
+        cmd = [
+            ffmpeg_path, "-y", "-loglevel", "error",
+            "-ss", str(seconds), "-i", first_video,
+            "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "3",
+            cover,
+        ]
+        try:
+            subprocess.run(cmd, capture_output=True, timeout=60, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            break
+        if os.path.isfile(cover) and os.path.getsize(cover) > 0:
+            return cover
+
+    if os.path.isfile(cover):
+        os.remove(cover)
+    return None
+
+
 class IFFmpegRunner(ABC):
     """Abstract interface for FFmpeg command execution (Dependency Inversion Principle)."""
     @abstractmethod

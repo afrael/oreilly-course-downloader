@@ -20,7 +20,7 @@ from .core.browsers import BrowserFactory, IBrowser, Logger
 from .core.auth import AuthService, authenticate_session, HeadlessAutoLoginFailed
 from .core.course_scraper import CourseStructureScraper
 from .core.media_resolver import MediaUrlResolver
-from .core.downloader import DownloaderService
+from .core.downloader import DownloaderService, generate_course_cover
 
 # Bind global print to our thread-safe and disk-logging Logger class
 builtins.print = Logger.print
@@ -76,6 +76,28 @@ def _handle_on24_vtt(on24_vtt: str, event_name: str, output_dir: str):
             )
             dl_svc.save_transcript(transcript, out_path)
             Logger.info(f"Success! Saved standalone transcript to: {out_path}")
+
+
+def _backfill_course_covers(output_dir: str):
+    """Creates cover.jpg for downloaded courses that don't have one yet."""
+    courses_dir = os.path.join(output_dir, "courses")
+    if not os.path.isdir(courses_dir):
+        return
+    ffmpeg_path = SanityUtils.get_ffmpeg_path()
+    if not ffmpeg_path:
+        Logger.warning("FFmpeg not found, so course thumbnails were skipped.")
+        return
+    made = 0
+    for name in sorted(os.listdir(courses_dir)):
+        course_dir = os.path.join(courses_dir, name)
+        if not os.path.isdir(course_dir) or os.path.isfile(os.path.join(course_dir, "cover.jpg")):
+            continue
+        if generate_course_cover(course_dir, ffmpeg_path):
+            made += 1
+        else:
+            Logger.warning(f"Could not create a thumbnail for course: {name}")
+    if made:
+        Logger.success(f"Created {made} course thumbnail(s).")
 
 
 def _validate_arguments(args, parser):
@@ -316,6 +338,7 @@ def main():
         return
 
     if args.rebuild_library:
+        _backfill_course_covers(args.output_dir)
         update_offline_library(args.output_dir)
         return
 

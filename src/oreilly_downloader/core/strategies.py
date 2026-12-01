@@ -10,7 +10,7 @@ from .browsers import Logger
 from .config import DownloaderConfig
 from .course_scraper import CourseStructureScraper
 from .media_resolver import MediaUrlResolver
-from .downloader import DownloaderService
+from .downloader import DownloaderService, generate_course_cover
 from .epub import BookDownloaderService
 from .library_templates import update_offline_library
 from .models import Course, build_course
@@ -170,6 +170,7 @@ class CourseStrategy(ContentStrategy):
             course_dir,
             is_audio_only=False,
         )
+        generate_course_cover(course_dir, context.downloader.ffmpeg_path)
         update_offline_library(context.downloader.output_dir)
         return True
 
