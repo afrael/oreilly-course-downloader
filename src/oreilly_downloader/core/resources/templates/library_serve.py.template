@@ -8,6 +8,7 @@ import threading
 import urllib.request
 import urllib.parse
 import re
+import struct
 
 # Reconfigure stdout/stderr to utf-8 to prevent encoding crashes on Windows CMD
 if sys.stdout.encoding != 'utf-8':
@@ -140,6 +141,42 @@ def _strip_index(name):
     return re.sub(r"^\d+\s*-\s*", "", name)
 
 
+def mp4_duration(path):
+    """Returns a .mp4/.m4a file's length in seconds from its 'mvhd' header, or 0 if it can't be read.
+
+    Walks the top-level boxes to 'moov' (seeking past 'mdat'), then moov's children to 'mvhd'.
+    """
+    try:
+        with open(path, "rb") as f:
+            pos, limit = 0, os.fstat(f.fileno()).st_size
+            while pos + 8 <= limit:
+                f.seek(pos)
+                size, kind = struct.unpack(">I4s", f.read(8))
+                header = 8
+                if size == 1:
+                    size, header = struct.unpack(">Q", f.read(8))[0], 16
+                elif size == 0:
+                    size = limit - pos
+                if size < header:
+                    break
+                if kind == b"moov":
+                    pos, limit = pos + header, pos + size
+                    continue
+                if kind == b"mvhd":
+                    version = f.read(4)[0]
+                    if version == 1:
+                        f.seek(16, 1)
+                        timescale, duration = struct.unpack(">IQ", f.read(12))
+                    else:
+                        f.seek(8, 1)
+                        timescale, duration = struct.unpack(">II", f.read(8))
+                    return duration / timescale if timescale else 0
+                pos += size
+    except (OSError, struct.error, IndexError):
+        pass
+    return 0
+
+
 def list_tracks(item_dir):
     """Returns media files under item_dir as '/'-separated relative paths, in natural order."""
     tracks = []
@@ -198,6 +235,7 @@ def scan_media(root):
                 "category": guess_category(name),
                 "cover_url": "/" + urllib.parse.quote(f"{prefix}/{name}/cover.jpg") if has_cover else "",
                 "track_count": len(tracks),
+                "duration": round(sum(mp4_duration(os.path.join(item_dir, t)) for t in tracks)),
                 "progress": progress_percent(progress, tracks),
                 "last_played": progress.get("updated") or 0,
             })

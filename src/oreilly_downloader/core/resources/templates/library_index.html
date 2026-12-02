@@ -1381,6 +1381,16 @@
       'Software Architecture', 'IT/Ops', 'Security', 'Design', 'Business', 'Soft Skills'
     ];
 
+    // 75 -> "1m 15s", 4500 -> "1h 15m".
+    function formatDuration(seconds) {
+      const h = Math.floor(seconds / 3600);
+      const m = Math.floor(seconds % 3600 / 60);
+      const s = seconds % 60;
+      if (h) return m ? `${h}h ${m}m` : `${h}h`;
+      if (m) return s ? `${m}m ${s}s` : `${m}m`;
+      return `${s}s`;
+    }
+
     // Items without one of the CATEGORIES sort last.
     function categoryRank(item) {
       const i = CATEGORIES.indexOf((item.categories || [])[0]);
@@ -2288,7 +2298,12 @@
               <div class="metadata-item">
                 <span class="metadata-label">${book.type === 'audiobook' ? 'Chapters' : 'Videos'}</span>
                 <span class="metadata-value">${book.track_count}</span>
-              </div>`}
+              </div>
+              ${book.duration > 0 ? `
+              <div class="metadata-item">
+                <span class="metadata-label">Length</span>
+                <span class="metadata-value">${formatDuration(book.duration)}</span>
+              </div>` : ''}`}
               ${isBook ? `
               <div class="metadata-item">
                 <span class="metadata-label">Publisher</span>

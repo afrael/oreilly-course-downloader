@@ -216,6 +216,45 @@ def test_scan_media_reports_cover_jpg(downloads):
     assert items["audiobooks/Audio B"]["cover_url"] == ""
 
 
+def box(kind, payload):
+    return (8 + len(payload)).to_bytes(4, "big") + kind + payload
+
+
+def mp4_bytes(seconds, version=0, timescale=1000):
+    """A minimal MP4: ftyp, then mdat, then moov holding mvhd (moov last, as in non-faststart files)."""
+    ticks = int(seconds * timescale)
+    if version == 1:
+        fields = bytes(16) + timescale.to_bytes(4, "big") + ticks.to_bytes(8, "big")
+    else:
+        fields = bytes(8) + timescale.to_bytes(4, "big") + ticks.to_bytes(4, "big")
+    mvhd = box(b"mvhd", bytes([version, 0, 0, 0]) + fields + bytes(80))
+    return box(b"ftyp", b"isom" + bytes(4)) + box(b"mdat", bytes(1000)) + box(b"moov", box(b"udta", bytes(4)) + mvhd)
+
+
+@pytest.mark.parametrize("version", [0, 1])
+def test_mp4_duration_reads_mvhd_after_mdat(tmp_path, version):
+    path = tmp_path / "a.mp4"
+    path.write_bytes(mp4_bytes(125.5, version))
+    assert srv.mp4_duration(str(path)) == 125.5
+
+
+def test_mp4_duration_is_zero_for_unreadable_files(tmp_path):
+    path = tmp_path / "bad.mp4"
+    path.write_bytes(b"not an mp4")
+    assert srv.mp4_duration(str(path)) == 0
+    assert srv.mp4_duration(str(tmp_path / "missing.mp4")) == 0
+
+
+def test_scan_media_totals_track_durations(downloads):
+    course = downloads / "courses" / "Timed"
+    course.mkdir()
+    (course / "01 - A.mp4").write_bytes(mp4_bytes(60))
+    (course / "02 - B.mp4").write_bytes(mp4_bytes(90.4))
+    items = {i["folder"]: i for i in srv.scan_media(str(downloads / "books"))}
+    assert items["courses/Timed"]["duration"] == 150
+    assert items["courses/Course A"]["duration"] == 0
+
+
 @pytest.mark.parametrize("title, description, expected", [
     ("Redis Essentials- Improving Your Database Performance", "", "Data Engineering"),
     ("Building Event-Driven Microservices, 2nd Edition", "", "Software Architecture"),
