@@ -26,6 +26,46 @@ if sys.stderr.encoding != 'utf-8':
 MEDIA_KINDS = {"audiobooks": "audiobook", "courses": "course"}
 MEDIA_EXTS = (".mp4", ".m4a")
 
+# Keyword rules for O'Reilly's topic list, in the library page's category order.
+# ponytail: keyword matching misses titles with no telling word; the drawer override covers those.
+CATEGORY_KEYWORDS = {
+    "Cloud Computing": r"cloud|aws|amazon web services|azure|gcp|google cloud|serverless",
+    "Data Engineering": r"sql|nosql|databases?|postgres(?:ql)?|mysql|mongodb|redis|data engineer(?:ing)?|databricks|"
+                        r"spark|kafka|etl|data pipelines?|data warehouses?|data lakes?|data-intensive|snowflake|dbt|airflow",
+    "Data Science": r"data science|data scientists?|statistics|pandas|data analysis|data analytics|data visualization|"
+                    r"tableau|power bi|excel",
+    "AI & ML": r"ai|artificial intelligence|machine learning|deep learning|llms?|genai|generative|agents?|agentic|rag|"
+               r"neural networks?|nlp|gpt|chatgpt|claude|prompts?|prompting|mcp|langchain|pytorch|tensorflow|evals",
+    "Programming Languages": r"python|java|javascript|typescript|golang|rust|ruby|kotlin|swift|scala|php|haskell|"
+                             r"programming|coding",
+    "Software Architecture": r"architecture|architects?|system design|microservices?|distributed systems?|domain-driven|"
+                             r"event-driven|design patterns|c4 model|togaf|software engineering|software engineers?|"
+                             r"clean code|refactoring",
+    "IT/Ops": r"devops|kubernetes|docker|linux|sre|site reliability|terraform|ansible|networking|observability|"
+              r"monitoring|ci/cd|sysadmin|comptia|ccna",
+    "Security": r"security|cybersecurity|hacking|hackers?|penetration testing|pentesting|cryptography|malware|"
+                r"zero trust|owasp|cissp",
+    "Design": r"ux|ui|user experience|user interface|figma|graphic design|web design|typography|design thinking",
+    "Business": r"invest(?:ing|ors?|ments?)?|stocks?|trading|traders?|options|finance|financial|markets?|etfs?|"
+                r"project management|product management|marketing|sales|accounting|economics|entrepreneurs?|startups?",
+    "Soft Skills": r"communication|communicate|critical thinking|influenc(?:e|ing)|storytelling|leadership|negotiat\w*|"
+                   r"presentations?|public speaking|careers?|productivity|introduce yourself|confidence|listening",
+}
+_CATEGORY_PATTERNS = [(cat, re.compile(rf"\b(?:{kw})\b", re.I)) for cat, kw in CATEGORY_KEYWORDS.items()]
+
+
+def guess_category(title, description=""):
+    """Returns the category whose keywords best match, or "" when none match.
+
+    A title hit counts ten description hits. Ties go to the category listed first.
+    """
+    best, best_score = "", 0
+    for cat, pattern in _CATEGORY_PATTERNS:
+        score = 10 * len(pattern.findall(title)) + len(pattern.findall(description))
+        if score > best_score:
+            best, best_score = cat, score
+    return best
+
 
 def media_base(root, prefix):
     return os.path.realpath(os.path.join(root, "..", prefix))
@@ -155,7 +195,7 @@ def scan_media(root):
                 "date": "",
                 "year": "",
                 "description": f"{len(tracks)} {noun} available offline.",
-                "category": "",
+                "category": guess_category(name),
                 "cover_url": "/" + urllib.parse.quote(f"{prefix}/{name}/cover.jpg") if has_cover else "",
                 "track_count": len(tracks),
                 "progress": progress_percent(progress, tracks),
@@ -544,6 +584,8 @@ class OReillyLibraryRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 if year_match:
                                     year = year_match.group(0)
                                     
+                            category = guess_category(title, description) or category
+
                             cover_url = ""
                             cover_rel = find_cover(book_dir)
                             if cover_rel:

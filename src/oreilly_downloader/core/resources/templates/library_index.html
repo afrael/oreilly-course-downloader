@@ -1287,6 +1287,7 @@
             <option value="year">Year Published</option>
             <option value="lastOpened">Last Opened</option>
             <option value="progress">Reading Progress</option>
+            <option value="category">Category</option>
             <option value="author">Author</option>
             <option value="publisher">Publisher</option>
           </select>
@@ -1373,6 +1374,18 @@
       course: { label: 'Video Course', plural: 'courses', start: 'Watch Now', resume: 'Continue Watching' }
     };
     const VIEW_TYPES = { books: 'book', audiobooks: 'audiobook', courses: 'course' };
+
+    // O'Reilly's topic list. The sidebar shows these in this order, and the Category sort follows it.
+    const CATEGORIES = [
+      'Cloud Computing', 'Data Engineering', 'Data Science', 'AI & ML', 'Programming Languages',
+      'Software Architecture', 'IT/Ops', 'Security', 'Design', 'Business', 'Soft Skills'
+    ];
+
+    // Items without one of the CATEGORIES sort last.
+    function categoryRank(item) {
+      const i = CATEGORIES.indexOf((item.categories || [])[0]);
+      return i === -1 ? CATEGORIES.length : i;
+    }
     const TYPE_ICONS = {
       audiobook: `<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>`,
       course: `<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polygon points="10 8 16 12 10 16 10 8"></polygon></svg>`
@@ -1528,6 +1541,8 @@
             const pb = rb ? rb.progress : 0;
             if (pb !== pa) return pb - pa;
             return a.title.localeCompare(b.title);
+          } else if (sort === 'category') {
+            return categoryRank(a) - categoryRank(b) || a.title.localeCompare(b.title);
           } else if (sort === 'author') {
             const aa = a.author || '';
             const ab = b.author || '';
@@ -1547,14 +1562,17 @@
         return this.filteredBooks.slice(0, this.state.ui.pagination.visibleCount);
       }
 
+      // Non-empty CATEGORIES come first, in order. Custom tags follow by count.
       get categoryCounts() {
-        const counts = new Map();
+        const counts = new Map(CATEGORIES.map(cat => [cat, 0]));
         this.state.books.forEach(b => {
           (b.categories || []).forEach(cat => {
             counts.set(cat, (counts.get(cat) || 0) + 1);
           });
         });
-        return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+        const entries = Array.from(counts.entries());
+        return entries.slice(0, CATEGORIES.length).filter(([, count]) => count > 0)
+          .concat(entries.slice(CATEGORIES.length).sort((a, b) => b[1] - a[1]));
       }
 
       get recentlyOpened() {
@@ -1904,6 +1922,7 @@
         year: 'Year Published',
         lastOpened: 'Last Opened',
         progress: 'Reading Progress',
+        category: 'Category',
         author: 'Author',
         publisher: 'Publisher'
       };
@@ -1997,7 +2016,7 @@
       }
 
       // 4. Quick Category Cloud
-      const counts = store.categoryCounts;
+      const counts = [...store.categoryCounts].sort((a, b) => b[1] - a[1]);
       if (counts.length > 0) {
         const catSection = document.createElement('div');
         catSection.className = 'home-section';
@@ -2251,7 +2270,8 @@
             <div class="drawer-tags-editor">
               <div class="drawer-tags-list" id="drawer-tags-list"></div>
               <div class="drawer-tag-input-wrapper">
-                <input type="text" id="add-tag-input" class="tag-input" placeholder="Add custom tag...">
+                <input type="text" id="add-tag-input" class="tag-input" placeholder="Add category or tag..." list="category-options">
+                <datalist id="category-options">${CATEGORIES.map(cat => `<option value="${cat}"></option>`).join('')}</datalist>
                 <button class="tag-add-btn" onclick="addCustomTag(${folderArg})">+</button>
               </div>
             </div>

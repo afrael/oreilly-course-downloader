@@ -216,6 +216,31 @@ def test_scan_media_reports_cover_jpg(downloads):
     assert items["audiobooks/Audio B"]["cover_url"] == ""
 
 
+@pytest.mark.parametrize("title, description, expected", [
+    ("Redis Essentials- Improving Your Database Performance", "", "Data Engineering"),
+    ("Building Event-Driven Microservices, 2nd Edition", "", "Software Architecture"),
+    # Business has more title hits (investing, stocks, etfs, markets) than AI & ML (ai).
+    ("Smart Investing with AI- Stocks, ETFs, and Markets", "", "Business"),
+    # No title keyword, so the description decides.
+    ("The Intelligent Reader", "A classic guide to value investing in stocks.", "Business"),
+    # A title hit outweighs several description hits.
+    ("Learning Python", "Covers security, security policy, and security testing.", "Programming Languages"),
+    # Keywords match whole words only: "ai" in "Maintaining" doesn't count.
+    ("Maintaining Gardens", "", ""),
+])
+def test_guess_category(title, description, expected):
+    assert srv.guess_category(title, description) == expected
+
+
+def test_scan_media_guesses_category_from_folder_name(downloads):
+    course = downloads / "courses" / "Critical Thinking at Work"
+    course.mkdir()
+    (course / "01 - Intro.mp4").write_bytes(b"x")
+    items = {i["folder"]: i for i in srv.scan_media(str(downloads / "books"))}
+    assert items["courses/Critical Thinking at Work"]["category"] == "Soft Skills"
+    assert items["courses/Course A"]["category"] == ""
+
+
 @pytest.fixture
 def server(downloads, monkeypatch):
     monkeypatch.chdir(downloads / "books")
