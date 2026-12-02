@@ -156,6 +156,19 @@ def test_find_cover_epub2_meta(tmp_path):
     assert cover_of(book) == "Images/cover0001.jpg"
 
 
+def test_find_cover_uses_cover_named_image_when_meta_id_is_dangling(tmp_path):
+    # Leanpub-style: the meta points at a missing id, and the cover page's img path is broken.
+    book = make_book(tmp_path, {
+        "resources/images/cover.png": "",
+        "resources/images/Backcover.png": "",
+        "text/cover.xhtml": '<img src="resources/images/cover.png"/>',
+    }, '<meta name="cover" content="__missing_id"/>'
+       '<item id="back" href="resources/images/Backcover.png" media-type="image/png"/>'
+       '<item id="text_cover_xhtml" href="text/cover.xhtml" media-type="application/xhtml+xml"/>'
+       '<item id="cover.png" href="resources/images/cover.png" media-type="image/png"/>')
+    assert cover_of(book) == "resources/images/cover.png"
+
+
 def test_find_cover_reads_cover_page_relative_to_page(tmp_path):
     book = make_book(tmp_path, {
         "xhtml/cover.xhtml": '<html><body><img role="doc-cover" src="../images/front.jpg"/></body></html>',

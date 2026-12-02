@@ -312,6 +312,16 @@ def _find_cover_path(book_dir):
                 if found:
                     return found
 
+    # Some EPUBs (e.g. Leanpub) declare a cover <meta> id that isn't in the manifest.
+    # Fall back to an image item named cover.* or with an id starting with "cover".
+    # The exact filename match keeps "Backcover.jpg" from qualifying.
+    for item in items:
+        stem = os.path.splitext(os.path.basename(item.get("href", "")))[0].lower()
+        if is_image(item) and (stem == "cover" or item.get("id", "").lower().startswith("cover")):
+            found = _file_in(book_dir, book_dir, item.get("href"))
+            if found:
+                return found
+
     pages = [i.get("href") for i in items if is_page(i) and "cover" in (i.get("id", "") + i.get("href", "")).lower()]
     pages += ["cover.xhtml", "cover.html", "Cover.xhtml", "xhtml/cover.xhtml"]
     for href in pages:
