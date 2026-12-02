@@ -24,6 +24,9 @@
       --shadow-color: rgba(0, 0, 0, 0.4);
       --drawer-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
       --focus-ring: rgba(239, 68, 68, 0.4);
+      --scrollbar-thumb: #3f3f46;
+      color-scheme: dark;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
     }
 
     [data-theme="light"] {
@@ -42,9 +45,12 @@
       --shadow-color: rgba(0, 0, 0, 0.05);
       --drawer-shadow: -8px 0 24px rgba(0, 0, 0, 0.1);
       --focus-ring: rgba(239, 68, 68, 0.2);
+      --scrollbar-thumb: #d4d4d8;
+      color-scheme: light;
     }
 
     * {
+      scrollbar-width: thin;
       box-sizing: border-box;
       margin: 0;
       padding: 0;

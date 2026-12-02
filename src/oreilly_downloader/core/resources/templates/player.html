@@ -21,6 +21,9 @@
       --accent-hover: #dc2626;
       --success-color: #22c55e;
       --kbd-bg: #27272a;
+      --scrollbar-thumb: #3f3f46;
+      color-scheme: dark;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
     }
 
     [data-theme="light"] {
@@ -35,9 +38,11 @@
       --accent-hover: #dc2626;
       --success-color: #16a34a;
       --kbd-bg: #e4e4e7;
+      --scrollbar-thumb: #d4d4d8;
+      color-scheme: light;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * { scrollbar-width: thin; box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
       background-color: var(--bg-color);
