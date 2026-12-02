@@ -1,0 +1,90 @@
+import os
+from unittest.mock import patch
+
+import pytest
+import yt_dlp
+
+from oreilly_downloader.core.youtube import build_options, is_youtube_url
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://www.youtube.com/watch?v=abc", True),
+    ("https://youtube.com/playlist?list=PL1", True),
+    ("https://m.youtube.com/watch?v=abc", True),
+    ("https://youtu.be/abc", True),
+    ("https://learning.oreilly.com/videos/x/123/", False),
+    ("https://notyoutube.com/watch?v=abc", False),
+    ("not a url", False),
+])
+def test_is_youtube_url(url, expected):
+    assert is_youtube_url(url) is expected
+
+
+def saved_path(tmp_path, info, **kwargs):
+    ydl = yt_dlp.YoutubeDL(build_options(str(tmp_path), **kwargs))
+    path = ydl.prepare_filename({"id": "x", "ext": "mp4", **info})  # pyright: ignore[reportArgumentType]
+    return os.path.relpath(path, tmp_path)
+
+
+def test_playlist_videos_share_a_numbered_course_folder(tmp_path):
+    info = {"title": "Lesson 3", "playlist_title": "My Course", "playlist_index": 3}
+    assert saved_path(tmp_path, info) == os.path.join("courses", "My Course", "003 - Lesson 3.mp4")
+
+
+def test_single_video_gets_its_own_unnumbered_folder(tmp_path):
+    assert saved_path(tmp_path, {"title": "Solo"}) == os.path.join("courses", "Solo", "Solo.mp4")
+
+
+def test_long_titles_are_capped_at_80_characters(tmp_path):
+    folder, name = os.path.split(os.path.relpath(saved_path(tmp_path, {"title": "x" * 200}), "courses"))
+    assert folder == "x" * 80
+    assert name == "x" * 80 + ".mp4"
+
+
+def test_options_save_mp4_and_skip_the_rest_of_a_playlist_for_watch_urls(tmp_path):
+    opts = dict(build_options(str(tmp_path)))
+    assert opts["merge_output_format"] == "mp4"
+    assert opts["noplaylist"] is True
+    assert opts["ignoreerrors"] is True
+
+
+def test_resolution_limits_the_format_sort(tmp_path):
+    def format_sort(**kwargs):
+        return list(build_options(str(tmp_path), **kwargs).get("format_sort") or [])
+
+    assert "res:720" in format_sort(resolution="720p")
+    assert not any(s.startswith("res:") for s in format_sort())
+
+
+@pytest.mark.parametrize("argv", [
+    ["oreilly-dl", "https://youtu.be/abc"],
+    ["oreilly-dl", "https://example.com/v/1", "--youtube"],
+])
+def test_cli_routes_youtube_urls_without_starting_a_browser(tmp_path, argv):
+    from oreilly_downloader.cli import main
+
+    course_dir = str(tmp_path / "courses" / "Solo")
+    with patch("sys.argv", argv + ["-o", str(tmp_path)]), \
+         patch("oreilly_downloader.cli.SanityUtils.get_ffmpeg_path", return_value="ffmpeg"), \
+         patch("oreilly_downloader.cli.download_youtube", return_value=course_dir) as download, \
+         patch("oreilly_downloader.cli.generate_course_cover") as cover, \
+         patch("oreilly_downloader.cli.update_offline_library") as library, \
+         patch("oreilly_downloader.cli.process_course") as oreilly:
+        main()
+    download.assert_called_once_with(argv[1], str(tmp_path), "best", "ffmpeg")
+    cover.assert_called_once_with(course_dir, "ffmpeg")
+    library.assert_called_once_with(str(tmp_path))
+    oreilly.assert_not_called()
+
+
+def test_cli_exits_nonzero_when_nothing_downloads(tmp_path):
+    from oreilly_downloader.cli import main
+
+    with patch("sys.argv", ["oreilly-dl", "https://youtu.be/gone", "-o", str(tmp_path)]), \
+         patch("oreilly_downloader.cli.SanityUtils.get_ffmpeg_path", return_value="ffmpeg"), \
+         patch("oreilly_downloader.cli.download_youtube", return_value=None), \
+         patch("oreilly_downloader.cli.update_offline_library") as library, \
+         pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 1
+    library.assert_not_called()

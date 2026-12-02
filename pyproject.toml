@@ -15,6 +15,7 @@ dependencies = [
     "tqdm>=4.67.3",
     "undetected-chromedriver>=3.5.5",
     "webdriver-manager>=4.0.2",
+    "yt-dlp[default]>=2026.11.23",
 ]
 
 [build-system]

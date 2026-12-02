@@ -32,6 +32,7 @@ from .core.config import DownloaderConfig
 from .core.vtt import VttProcessor
 from .core.orchestrator import CourseOrchestrator
 from .core.library_templates import update_offline_library
+from .core.youtube import download_youtube, is_youtube_url
 
 
 def _handle_authentication(
@@ -99,6 +100,23 @@ def _backfill_course_covers(output_dir: str):
             Logger.warning(f"Could not create a thumbnail for course: {name}")
     if made:
         Logger.success(f"Created {made} course thumbnail(s).")
+
+
+def _handle_youtube(url: str, output_dir: str, resolution: str) -> bool:
+    """Downloads a YouTube video or playlist as a course, then refreshes the offline library."""
+    ffmpeg_path = SanityUtils.get_ffmpeg_path()
+    if not ffmpeg_path:
+        Logger.error("FFmpeg is required to merge YouTube video and audio into .mp4 files.")
+        return False
+    Logger.info(f"[YouTube Mode] Downloading: {url}")
+    course_dir = download_youtube(url, output_dir, resolution, ffmpeg_path)
+    if not course_dir:
+        Logger.error("Nothing was downloaded from YouTube.")
+        return False
+    generate_course_cover(course_dir, ffmpeg_path)
+    update_offline_library(output_dir)
+    Logger.success(f"Saved YouTube course to: {course_dir}")
+    return True
 
 
 def _validate_arguments(args, parser):
@@ -195,7 +213,7 @@ def main():
     parser.add_argument(
         "url", 
         nargs="?", 
-        help="URL of the course, audiobook, or book to download.\n[REQUIRED unless --manual-login, --auto-signup, or --on24-vtt is specified]"
+        help="URL of the course, audiobook, book, or YouTube video/playlist to download.\n[REQUIRED unless --manual-login, --auto-signup, or --on24-vtt is specified]"
     )
 
     # 2. Authentication Settings
@@ -234,6 +252,12 @@ def main():
         "--audiobook",
         action="store_true",
         help="Download audiobooks / audio courses (saves as .m4a).\n[Optional]",
+    )
+    content_group.add_argument(
+        "--youtube",
+        action="store_true",
+        help="Download a YouTube video or playlist into the library's Courses (saves as .mp4).\n"
+             "No O'Reilly login needed. Detected automatically for youtube.com and youtu.be URLs.\n[Optional]",
     )
     content_group.add_argument(
         "--transcripts-only",
@@ -341,6 +365,13 @@ def main():
     if args.rebuild_library:
         _backfill_course_covers(args.output_dir)
         update_offline_library(args.output_dir)
+        return
+
+    if args.youtube or (args.url and is_youtube_url(args.url)):
+        if not args.url:
+            parser.error("--youtube needs a YouTube video or playlist URL")
+        if not _handle_youtube(args.url, args.output_dir, args.resolution):
+            sys.exit(1)
         return
 
     _validate_arguments(args, parser)

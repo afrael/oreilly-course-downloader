@@ -53,6 +53,7 @@ A powerful, high-performance Python CLI for downloading **O'Reilly Learning** co
 2. **uv** (Package manager)
 3. **ffmpeg** (Required for video/audio assembly)
 4. **Google Chrome / Chromium** (Required for default `stealth` and `chrome` browser engines) or **Firefox** (for `--browser firefox`)
+5. **Deno** (Only for YouTube downloads; yt-dlp uses it to solve YouTube's JavaScript challenges. `winget install DenoLand.Deno`, `brew install deno`, or see [deno.com](https://deno.com))
 
 ### 1. Install uv
 
@@ -167,6 +168,21 @@ Books downloaded using `--web-viewer` are automatically indexed inside the Offli
 ```bash
 uv run oreilly-dl "AUDIOBOOK_URL" --audiobook
 ```
+
+## Download a YouTube Video or Playlist
+
+```bash
+uv run oreilly-dl "https://www.youtube.com/playlist?list=PLAYLIST_ID"
+uv run oreilly-dl "https://youtu.be/VIDEO_ID" -r 720p
+```
+
+YouTube URLs are detected automatically (or pass `--youtube`). No O'Reilly login or browser is needed. Videos are saved as `.mp4` under `downloads/courses/`, so they appear in the Offline Library as courses:
+
+- A playlist becomes one course, with videos numbered in playlist order (`001 - Title.mp4`).
+- A single video becomes a course of its own.
+- A `watch?v=...&list=...` URL downloads only that video. Use the playlist URL to get the whole playlist.
+
+Batch files stay O'Reilly-only.
 
 ## Bulk / Batch Download (Mixed URLs & Format Autodetection)
 
@@ -319,6 +335,7 @@ usage: oreilly-dl [url] [options]
 | `--epub` | | `False` | Download book as an EPUB file. |
 | `--web-viewer` | | `False` | Generate offline interactive web reader & register in Unified Library. |
 | `--audiobook` | | `False` | Download as audio course / audiobook (`.m4a`). |
+| `--youtube` | | `False` | Download a YouTube video or playlist into the library's Courses (`.mp4`). Auto-detected for YouTube URLs. |
 | `--transcripts-only`| | `False` | Extract text transcripts without downloading media. |
 | `--manual-login` | | `False` | Open visible browser window to log in and save session. |
 | `--email` | | `None` | Login email (pair with `--password`). |
