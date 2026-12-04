@@ -197,11 +197,30 @@ def read_progress(item_dir):
         return {}
 
 
-def progress_percent(progress, tracks):
+def progress_percent(progress, durations):
+    """Percent watched, weighted by each track's length. durations maps track -> seconds.
+
+    Completed tracks count in full, other tracks up to their saved position. Only an
+    all-completed item reaches 100. Falls back to counting tracks when no length is known.
+    """
     completed = progress.get("completed")
-    done = len(set(completed) & set(tracks)) if isinstance(completed, list) else 0
-    percent = done * 100 // len(tracks)
-    if percent == 0 and progress.get("last_track"):
+    done = set(completed) & set(durations) if isinstance(completed, list) else set()
+    if done == set(durations):
+        return 100
+    positions = progress.get("positions")
+    positions = positions if isinstance(positions, dict) else {}
+    total = sum(durations.values())
+    if total > 0:
+        watched = 0
+        for track, length in durations.items():
+            pos = positions.get(track, 0)
+            pos = pos if isinstance(pos, (int, float)) else 0
+            watched += length if track in done else min(max(pos, 0), length)
+        percent = int(watched * 100 / total)
+    else:
+        percent = len(done) * 100 // len(durations)
+    percent = min(percent, 99)
+    if percent == 0 and (done or progress.get("last_track")):
         percent = 1
     return percent
 
@@ -221,6 +240,7 @@ def scan_media(root):
             if not tracks:
                 continue
             progress = read_progress(item_dir)
+            durations = {t: mp4_duration(os.path.join(item_dir, t)) for t in tracks}
             noun = "chapters" if kind == "audiobook" else "videos"
             has_cover = os.path.isfile(os.path.join(item_dir, "cover.jpg"))
             items.append({
@@ -235,8 +255,8 @@ def scan_media(root):
                 "category": guess_category(name),
                 "cover_url": "/" + urllib.parse.quote(f"{prefix}/{name}/cover.jpg") if has_cover else "",
                 "track_count": len(tracks),
-                "duration": round(sum(mp4_duration(os.path.join(item_dir, t)) for t in tracks)),
-                "progress": progress_percent(progress, tracks),
+                "duration": round(sum(durations.values())),
+                "progress": progress_percent(progress, durations),
                 "last_played": progress.get("updated") or 0,
             })
     return items

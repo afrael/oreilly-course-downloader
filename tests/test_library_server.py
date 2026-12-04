@@ -60,13 +60,27 @@ def test_media_detail_orders_naturally_across_nesting_depths(downloads):
     assert detail["tracks"][1]["transcript_url"] is None
 
 
-def test_progress_percent():
-    tracks = ["a", "b", "c", "d"]
+def test_progress_percent_counts_tracks_when_lengths_unknown():
+    tracks = dict.fromkeys(["a", "b", "c", "d"], 0)
     assert srv.progress_percent({}, tracks) == 0
     assert srv.progress_percent({"last_track": "a"}, tracks) == 1
     assert srv.progress_percent({"completed": ["a", "b", "gone"]}, tracks) == 50
-    assert srv.progress_percent({"completed": tracks}, tracks) == 100
+    assert srv.progress_percent({"completed": list(tracks)}, tracks) == 100
     assert srv.progress_percent({"completed": "corrupt"}, tracks) == 0
+
+
+def test_progress_percent_weights_by_length_and_position():
+    # One 37-minute video watched to 6 seconds from the end, not yet marked completed.
+    assert srv.progress_percent({"last_track": "v", "positions": {"v": 2245}}, {"v": 2251.6}) == 99
+    tracks = {"a": 100, "b": 300}
+    assert srv.progress_percent({"completed": ["a"]}, tracks) == 25
+    assert srv.progress_percent({"completed": ["a"], "positions": {"b": 150}}, tracks) == 62
+    # Stale or corrupt positions can't push past the track or below zero.
+    assert srv.progress_percent({"positions": {"a": 999, "b": -5}, "last_track": "a"}, tracks) == 25
+    assert srv.progress_percent({"positions": {"a": "x"}, "last_track": "a"}, tracks) == 1
+    # Only an all-completed item reaches 100.
+    assert srv.progress_percent({"positions": {"a": 100, "b": 300}}, tracks) == 99
+    assert srv.progress_percent({"completed": ["a", "b"]}, tracks) == 100
 
 
 @pytest.mark.parametrize(

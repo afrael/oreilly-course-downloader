@@ -227,6 +227,7 @@
 
     .ctl-btn:hover:not(:disabled) { border-color: var(--accent-color); color: var(--accent-color); }
     .ctl-btn:disabled { opacity: 0.4; cursor: default; }
+    .ctl-btn[aria-pressed="true"] { border-color: var(--success-color); color: var(--success-color); }
     .ctl-select:focus { outline: none; border-color: var(--accent-color); }
 
     .stage {
@@ -364,7 +365,7 @@
     <nav class="playlist" id="playlist"></nav>
     <div class="sidebar-footer">
       <div id="progress-summary"></div>
-      <div><kbd>Space</kbd> play/pause &nbsp; <kbd>←</kbd><kbd>→</kbd> 10s &nbsp; <kbd>N</kbd><kbd>P</kbd> next/prev</div>
+      <div><kbd>Space</kbd> play/pause &nbsp; <kbd>←</kbd><kbd>→</kbd> 10s &nbsp; <kbd>N</kbd><kbd>P</kbd> next/prev &nbsp; <kbd>C</kbd> completed</div>
     </div>
   </aside>
 
@@ -382,6 +383,10 @@
         <button class="ctl-btn" id="next-btn" title="Next (N)">
           Next
           <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
+        </button>
+        <button class="ctl-btn" id="complete-btn" title="Mark this video as completed (C)">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          <span id="complete-label">Mark completed</span>
         </button>
         <select class="ctl-select" id="rate-select" title="Playback speed">
           <option value="0.75">0.75×</option>
@@ -494,9 +499,31 @@
       });
       document.getElementById('prev-btn').disabled = current <= 0;
       document.getElementById('next-btn').disabled = current >= tracks.length - 1;
+      const currentDone = current >= 0 && done.has(tracks[current].file);
+      document.getElementById('complete-label').textContent = currentDone ? 'Completed' : 'Mark completed';
+      document.getElementById('complete-btn').setAttribute('aria-pressed', String(currentDone));
+      document.getElementById('complete-btn').title = currentDone
+        ? 'Completed. Click to mark as not completed (C)'
+        : 'Mark this video as completed (C)';
       const doneCount = tracks.filter(t => done.has(t.file)).length;
       document.getElementById('progress-summary').textContent =
         `${doneCount} of ${tracks.length} completed (${Math.floor(doneCount * 100 / tracks.length)}%)`;
+    }
+
+    function setCompleted(file, isDone) {
+      const has = progress.completed.includes(file);
+      if (isDone === has) return;
+      progress.completed = isDone
+        ? [...progress.completed, file]
+        : progress.completed.filter(f => f !== file);
+      saveProgress();
+      updatePlaylistState();
+    }
+
+    // Credits and outros mean people rarely reach the true end, so the last stretch counts as done.
+    function nearEnd() {
+      const d = media.duration;
+      return Number.isFinite(d) && d > 0 && d - media.currentTime <= Math.min(30, d * 0.05);
     }
 
     // --- Transcript ---
@@ -594,6 +621,7 @@
 
       media.addEventListener('timeupdate', () => {
         syncTranscript();
+        if (!media.seeking && !media.paused && nearEnd()) setCompleted(tracks[current].file, true);
         if (Date.now() - lastSave > 10000 && !media.paused) saveProgress();
       });
       media.addEventListener('pause', () => { if (!media.ended) saveProgress(); });
@@ -649,6 +677,11 @@
     function setupControls() {
       document.getElementById('prev-btn').onclick = () => playTrack(current - 1, true);
       document.getElementById('next-btn').onclick = () => playTrack(current + 1, true);
+      const toggleCompleted = () => {
+        const file = tracks[current].file;
+        setCompleted(file, !progress.completed.includes(file));
+      };
+      document.getElementById('complete-btn').onclick = (e) => { e.currentTarget.blur(); toggleCompleted(); };
 
       const rateSelect = document.getElementById('rate-select');
       let savedRate = '1';
@@ -677,6 +710,8 @@
           playTrack(current + 1, true);
         } else if (e.key.toLowerCase() === 'p') {
           playTrack(current - 1, true);
+        } else if (e.key.toLowerCase() === 'c') {
+          toggleCompleted();
         }
       });
 
