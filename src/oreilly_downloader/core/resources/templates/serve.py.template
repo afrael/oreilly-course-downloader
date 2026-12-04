@@ -25,8 +25,9 @@ class OReillyRequestHandler(http.server.SimpleHTTPRequestHandler):
     def handle_one_request(self):
         try:
             super().handle_one_request()
-        except (ConnectionResetError, BrokenPipeError, socket.error):
-            pass
+        except OSError:
+            # The client hung up. Stop the keep-alive loop instead of retrying a dead socket.
+            self.close_connection = True
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")

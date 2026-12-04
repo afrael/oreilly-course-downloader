@@ -8,13 +8,13 @@ import types
 import pytest
 
 
-def load_server():
+def load_server(template="library_serve.py.template"):
     src = (
         importlib.resources.files("oreilly_downloader.core.resources.templates")
-        .joinpath("library_serve.py.template")
+        .joinpath(template)
         .read_text(encoding="utf-8")
     )
-    module = types.ModuleType("library_serve")
+    module = types.ModuleType(template.split(".")[0])
     exec(compile(src, "library_serve.py", "exec"), module.__dict__)
     return module
 
@@ -343,3 +343,22 @@ def test_http_range_and_progress_round_trip(server):
     resp, data = request(server, "GET", "/api/books")
     items = {i["folder"]: i for i in json.loads(data)}
     assert items["courses/Course A"]["progress"] == 33
+
+
+@pytest.mark.parametrize("template, handler", [
+    ("library_serve.py.template", "OReillyLibraryRequestHandler"),
+    ("serve.py.template", "OReillyRequestHandler"),
+])
+def test_client_disconnect_ends_keep_alive_loop(template, handler, monkeypatch):
+    # Without this, handle() retries the dead socket forever and pins a CPU core.
+    module = load_server(template)
+
+    def hang_up(_self):
+        raise ConnectionResetError
+
+    monkeypatch.setattr(module.http.server.BaseHTTPRequestHandler, "handle_one_request", hang_up)
+    cls = getattr(module, handler)
+    request = cls.__new__(cls)
+    request.close_connection = False
+    request.handle_one_request()
+    assert request.close_connection
