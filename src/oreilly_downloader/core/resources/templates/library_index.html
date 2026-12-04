@@ -224,6 +224,12 @@
       border-radius: 10px;
     }
 
+    /* Feather-style icons draw dots as 0.01-long lines, which only show with round caps. */
+    svg {
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
     .sidebar-footer {
       padding: 12px 16px;
       border-top: 1px solid var(--border-color);
