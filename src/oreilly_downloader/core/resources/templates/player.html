@@ -365,7 +365,7 @@
     <nav class="playlist" id="playlist"></nav>
     <div class="sidebar-footer">
       <div id="progress-summary"></div>
-      <div><kbd>Space</kbd> play/pause &nbsp; <kbd>←</kbd><kbd>→</kbd> 10s &nbsp; <kbd>N</kbd><kbd>P</kbd> next/prev &nbsp; <kbd>C</kbd> completed</div>
+      <div><kbd>Space</kbd> play/pause &nbsp; <kbd>←</kbd><kbd>→</kbd> 5s &nbsp; <kbd>N</kbd><kbd>P</kbd> next/prev &nbsp; <kbd>C</kbd> completed</div>
     </div>
   </aside>
 
@@ -592,6 +592,7 @@
       media = document.createElement(isAudio ? 'audio' : 'video');
       media.controls = true;
       media.preload = 'metadata';
+      media.volume = 0.45;
 
       if (isAudio) {
         const card = document.createElement('div');
@@ -702,10 +703,10 @@
           media.paused ? media.play().catch(() => {}) : media.pause();
         } else if (e.key === 'ArrowRight' && !mediaFocused) {
           e.preventDefault();
-          media.currentTime = Math.min(media.currentTime + 10, media.duration || Infinity);
+          media.currentTime = Math.min(media.currentTime + 5, media.duration || Infinity);
         } else if (e.key === 'ArrowLeft' && !mediaFocused) {
           e.preventDefault();
-          media.currentTime = Math.max(media.currentTime - 10, 0);
+          media.currentTime = Math.max(media.currentTime - 5, 0);
         } else if (e.key.toLowerCase() === 'n') {
           playTrack(current + 1, true);
         } else if (e.key.toLowerCase() === 'p') {
