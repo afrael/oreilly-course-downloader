@@ -203,6 +203,17 @@ def test_find_cover_ignores_missing_and_escaping_hrefs(tmp_path):
     assert srv.find_cover(str(book)) is None
 
 
+def test_find_cover_rescans_when_book_folder_changes(tmp_path):
+    book = make_book(tmp_path, {"images/other.jpg": ""})
+    assert cover_of(book) is None
+    (book / "assets").mkdir()
+    (book / "assets" / "cover.png").write_text("", encoding="utf-8")
+    # Bump the folder mtime explicitly, since coarse filesystem clocks can repeat a timestamp.
+    st = os.stat(book)
+    os.utime(book, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    assert cover_of(book) == "assets/cover.png"
+
+
 def test_borrow_book_covers_matches_longest_whole_title():
     books = [
         {"type": "book", "folder": "data/AI Engineering", "title": "AI Engineering", "cover_url": "/ai-eng.png"},
@@ -267,6 +278,24 @@ def test_scan_media_totals_track_durations(downloads):
     items = {i["folder"]: i for i in srv.scan_media(str(downloads / "books"))}
     assert items["courses/Timed"]["duration"] == 150
     assert items["courses/Course A"]["duration"] == 0
+
+
+def test_scan_media_reuses_durations_until_file_changes(downloads, monkeypatch):
+    track = downloads / "courses" / "Timed" / "01 - A.mp4"
+    track.parent.mkdir()
+    track.write_bytes(mp4_bytes(60))
+    reads = []
+    real = srv.mp4_duration
+    monkeypatch.setattr(srv, "mp4_duration", lambda path: reads.append(path) or real(path))
+
+    def duration():
+        return {i["folder"]: i for i in srv.scan_media(str(downloads / "books"))}["courses/Timed"]["duration"]
+
+    assert duration() == 60
+    assert duration() == 60
+    assert reads.count(str(track)) == 1
+    track.write_bytes(mp4_bytes(90) + bytes(10))
+    assert duration() == 90
 
 
 @pytest.mark.parametrize("title, description, expected", [

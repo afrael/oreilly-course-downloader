@@ -177,6 +177,21 @@ def mp4_duration(path):
     return 0
 
 
+_duration_cache = {}
+
+
+def cached_duration(path):
+    """mp4_duration, reused until the file's size or mtime changes (e.g. a download finishes)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return 0
+    key = (path, st.st_mtime_ns, st.st_size)
+    if key not in _duration_cache:
+        _duration_cache[key] = mp4_duration(path)
+    return _duration_cache[key]
+
+
 def list_tracks(item_dir):
     """Returns media files under item_dir as '/'-separated relative paths, in natural order."""
     tracks = []
@@ -240,7 +255,7 @@ def scan_media(root):
             if not tracks:
                 continue
             progress = read_progress(item_dir)
-            durations = {t: mp4_duration(os.path.join(item_dir, t)) for t in tracks}
+            durations = {t: cached_duration(os.path.join(item_dir, t)) for t in tracks}
             noun = "chapters" if kind == "audiobook" else "videos"
             has_cover = os.path.isfile(os.path.join(item_dir, "cover.jpg"))
             items.append({
@@ -366,8 +381,20 @@ def find_cover(book_dir):
     # to the resolved book_dir, so callers never mix resolved and unresolved paths
     # (e.g. when the library sits behind a symlink or junction).
     real_dir = os.path.realpath(book_dir)
-    found = _find_cover_path(real_dir)
-    return os.path.relpath(found, real_dir).replace(os.sep, "/") if found else None
+    try:
+        key = (real_dir, os.stat(real_dir).st_mtime_ns)
+    except OSError:
+        return None
+
+    # ponytail: keyed on the book folder's mtime only, so a cover swapped inside a subfolder
+    # shows after a server restart. Key on the OPF and image mtimes if that matters.
+    if key not in _cover_cache:
+        found = _find_cover_path(real_dir)
+        _cover_cache[key] = os.path.relpath(found, real_dir).replace(os.sep, "/") if found else None
+    return _cover_cache[key]
+
+
+_cover_cache = {}
 
 
 def _find_cover_path(book_dir):
