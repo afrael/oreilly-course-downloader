@@ -237,6 +237,21 @@ Automatically registers a new trial account:
 uv run oreilly-dl "COURSE_URL" --auto-signup --base-email "username@gmail.com"
 ```
 
+## Browser Window (Visible vs Headless)
+
+| Mode | How to start | Behavior |
+|------|--------------|----------|
+| Visible (default) | no flag | Opens a Chrome window you can watch. Looks most like a normal browser to the site. |
+| Headless | `--headless` | Runs Chrome hidden in the background. |
+
+- **Headless fallback:** If a headless run can't restore the saved session, the tool retries once in a visible window.
+- **Always visible:** `--manual-login` and `--auto-signup` ignore `--headless`, because they need you to interact with the page.
+- **No display (Linux servers, containers):** Downloads switch to headless automatically. `--manual-login` can't run without a display.
+
+```bash
+uv run oreilly-dl "COURSE_URL" --headless
+```
+
 ------------------------------------------------------------------------
 
 # 🏛️ Offline Library Dashboard
