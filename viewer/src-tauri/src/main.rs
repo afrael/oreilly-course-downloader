@@ -1,0 +1,214 @@
+// The offline library as a tray app (Windows) and menu bar app (macOS). It serves the library on
+// 127.0.0.1 from inside this process and opens it in the default browser.
+
+// No console window in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod library;
+mod server;
+
+use std::path::{Path, PathBuf};
+
+use tauri::image::Image;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, RunEvent, Wry};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
+
+const APP_NAME: &str = "Offline Library";
+
+struct Tray {
+    library: server::Library,
+    status: MenuItem<Wry>,
+    url: Option<String>,
+}
+
+fn notify(app: &AppHandle, body: &str) {
+    let _ = app.notification().builder().title(APP_NAME).body(body).show();
+}
+
+fn open_library(app: &AppHandle) {
+    match &app.state::<Tray>().url {
+        Some(url) => {
+            let _ = app.opener().open_url(url, None::<&str>);
+        }
+        None => notify(app, "The library isn't running: every port from 8000 to 8020 is in use."),
+    }
+}
+
+// The chosen folder is saved here, one line.
+fn saved_choice(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("library-folder.txt"))
+}
+
+// The downloads folder holds books/, audiobooks/ and courses/. Choosing books/ itself works too.
+fn normalize(dir: PathBuf) -> PathBuf {
+    if !dir.join("books").is_dir() && dir.join("data").is_dir() {
+        if let Some(parent) = dir.parent() {
+            return parent.to_path_buf();
+        }
+    }
+    dir
+}
+
+fn has_library(root: &Path) -> bool {
+    root.join("books").is_dir() || root.join("audiobooks").is_dir() || root.join("courses").is_dir()
+}
+
+// The saved choice, then OREILLY_LIBRARY_DIR, then the repo's downloads/ folder (the app is built
+// from the repo on each machine, so that path exists there).
+fn initial_root(app: &AppHandle) -> PathBuf {
+    let saved = saved_choice(app).and_then(|f| std::fs::read_to_string(f).ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let dir = saved
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("OREILLY_LIBRARY_DIR").map(PathBuf::from))
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("downloads"));
+    normalize(dir)
+}
+
+fn status_text(root: &Path) -> String {
+    let name = root.file_name().map_or_else(|| root.display().to_string(), |n| n.to_string_lossy().into_owned());
+    if has_library(root) {
+        format!("Library: {name}")
+    } else {
+        format!("No library in {name}")
+    }
+}
+
+fn choose_folder(app: &AppHandle) {
+    let app = app.clone();
+    app.dialog().file().set_title("Choose the downloads folder (it holds books, audiobooks and courses)").pick_folder({
+        let app = app.clone();
+        move |picked| {
+            let Some(dir) = picked.and_then(|p| p.into_path().ok()) else { return };
+            let root = normalize(dir);
+            if !has_library(&root) {
+                notify(&app, &format!("{} has no books, audiobooks or courses folder.", root.display()));
+                return;
+            }
+            let saved = saved_choice(&app).and_then(|file| {
+                std::fs::create_dir_all(file.parent()?).ok()?;
+                std::fs::write(&file, root.to_string_lossy().as_bytes()).ok()
+            });
+            if saved.is_none() {
+                notify(&app, "Couldn't save the folder choice, so it lasts until Quit.");
+            }
+            let tray = app.state::<Tray>();
+            tray.library.set(root.clone());
+            let _ = tray.status.set_text(status_text(&root));
+        }
+    });
+}
+
+// Binds the first free port now, so a failure shows in the menu right away, then serves on Tauri's
+// runtime. Returns the library's URL.
+fn start_server(app: &AppHandle, library: server::Library) -> Option<String> {
+    let bound = server::PORTS.clone().find_map(|port| {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).ok()?;
+        listener.set_nonblocking(true).ok()?;
+        Some((listener, port))
+    });
+    let Some((listener, port)) = bound else {
+        notify(app, "Couldn't start the library: every port from 8000 to 8020 is in use.");
+        return None;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = match tokio::net::TcpListener::from_std(listener) {
+            Ok(listener) => axum::serve(listener, server::router(library)).await,
+            Err(err) => Err(err),
+        };
+        if let Err(err) = result {
+            notify(&app, &format!("The library server stopped: {err}. Restart the app."));
+        }
+    });
+    Some(format!("http://127.0.0.1:{port}/"))
+}
+
+fn tray_icon() -> tauri::Result<Image<'static>> {
+    // macOS draws the template icon in the menu bar's color (icon_templated); Windows shows the
+    // color icon.
+
+    if cfg!(target_os = "macos") {
+        Image::from_bytes(include_bytes!("../icons/tray-template.png"))
+    } else {
+        Image::from_bytes(include_bytes!("../icons/32x32.png"))
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_library(app)))
+        .plugin(tauri_plugin_autostart::Builder::new().app_name(APP_NAME).args(["--autostart"]).build())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            let root = initial_root(app.handle());
+            let library = server::Library::new(root.clone());
+            let url = start_server(app.handle(), library.clone());
+            let status_line = if url.is_some() { status_text(&root) } else { "No free port from 8000 to 8020".to_string() };
+            let status = MenuItem::with_id(app, "status", status_line, false, None::<&str>)?;
+            let login_on = app.autolaunch().is_enabled().unwrap_or(false);
+            let login = CheckMenuItem::with_id(app, "login", "Start at login", true, login_on, None::<&str>)?;
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &status,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(app, "open", "Open library", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "folder", "Choose library folder…", true, None::<&str>)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &login,
+                    &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
+                ],
+            )?;
+            let serving = url.is_some();
+            app.manage(Tray { library, status, url });
+
+            TrayIconBuilder::with_id("main")
+                .tooltip(APP_NAME)
+                .icon_templated(tray_icon()?)
+                .menu(&menu)
+                .show_menu_on_left_click(true)
+                .on_menu_event(move |app, event| match event.id().as_ref() {
+                    "open" => open_library(app),
+                    "folder" => choose_folder(app),
+                    "login" => {
+                        let autostart = app.autolaunch();
+                        let on = autostart.is_enabled().unwrap_or(false);
+                        if let Err(err) = if on { autostart.disable() } else { autostart.enable() } {
+                            notify(app, &format!("Couldn't change Start at login: {err}"));
+                        }
+                        let _ = login.set_checked(autostart.is_enabled().unwrap_or(on));
+                    }
+
+                    // Saves write through temporary files, so stopping mid-request can't tear one.
+
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+
+            // A start at login stays in the tray. Starting it by hand opens the library.
+
+            if serving && !std::env::args().any(|a| a == "--autostart") {
+                open_library(app.handle());
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building the tray app")
+        // Only Quit (app.exit) ends the app.
+        .run(|_app, event| {
+            if let RunEvent::ExitRequested { code: None, api, .. } = event {
+                api.prevent_exit();
+            }
+        });
+}

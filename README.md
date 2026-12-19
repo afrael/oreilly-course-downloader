@@ -304,6 +304,23 @@ To start the local library server:
 
 The launcher starts a local server and automatically opens the library in your default browser.
 
+### Tray and menu bar app
+
+`viewer/` is the same library as a desktop app with no console window. It sits in the Windows system tray or the macOS menu bar. Its menu has Open library, Choose library folder…, Start at login and Quit. The server runs inside the app (Rust, no Python needed) and serves the same pages and folder layout ([docs/library-format.md](docs/library-format.md)).
+
+Build it on each machine (Tauri can't build a Mac app on Windows). You need Rust and the Tauri CLI (`cargo install tauri-cli --locked`).
+
+```bash
+cd viewer/src-tauri
+cargo tauri build      # app in target/release/bundle/ (.exe and installers on Windows, .app and .dmg on macOS)
+cargo test             # the server's tests
+```
+
+- The app serves `downloads/` in this repo by default. Choose library folder… picks another one, and `OREILLY_LIBRARY_DIR` overrides the default.
+- It takes the first free port from 8000 to 8020, as `serve_library.py` does, so reading positions saved in the browser carry over. Quit any running `start_library` server first, or the app takes the next port and starts with an empty browser store.
+- Started at login, it stays in the tray. Started by hand (or a second time), it opens the library.
+- The macOS build hasn't run yet. A locally built app should open without signing, because macOS only quarantines downloaded apps.
+
 ------------------------------------------------------------------------
 
 # 📁 Output Directory Structure
