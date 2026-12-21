@@ -230,9 +230,9 @@ def test_download_book_skip_if_exists(tmp_path):
     os.makedirs(book_root_dir, exist_ok=True)
     
     epub_path = os.path.join(book_root_dir, f"{sanitized_title}.epub")
-    with open(epub_path, "w") as f:
-        f.write("mock epub content")
-        
+    with zipfile.ZipFile(epub_path, "w") as epub:
+        epub.writestr("content.opf", "<package/>")
+
     book_assets_dir = os.path.join(book_root_dir, "book")
     os.makedirs(book_assets_dir, exist_ok=True)
 
@@ -358,3 +358,59 @@ def test_download_book_with_raw_url_string(tmp_path):
 
 
 
+
+
+def fake_session(pages, title="Paged Book", count=None):
+    """A session whose files listing is split across pages. Each page is (results, next_url)."""
+    if count is None:
+        count = sum(len(results) for results, _ in pages)
+    responses = {}
+    first = "https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781491958698/files/?limit=1000"
+    for i, (results, next_url) in enumerate(pages):
+        page = MagicMock(status_code=200)
+        page.json.return_value = {"count": count, "next": next_url, "results": results}
+        responses[first if i == 0 else pages[i - 1][1]] = page
+    meta = MagicMock(status_code=200)
+    meta.json.return_value = {"title": title}
+    asset = MagicMock(status_code=200, text="<package/>")
+    asset.iter_content.return_value = [b"data"]
+    session = MagicMock()
+    session.get.side_effect = lambda url, *a, **k: responses.get(url) or (asset if "/files/" in url else meta)
+    return session
+
+
+def file_entry(name):
+    return {"full_path": name, "url": f"https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781491958698/files/{name}"}
+
+
+URL = "https://learning.oreilly.com/library/view/paged/9781491958698/"
+
+
+def test_download_book_follows_listing_pages(tmp_path):
+    page2 = "https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781491958698/files/?limit=1000&offset=1000"
+    session = fake_session([([file_entry("ch01.html")], page2), ([file_entry("content.opf")], None)])
+    assert BookDownloaderService(output_dir=str(tmp_path)).download_book(URL, session) is True
+    with zipfile.ZipFile(tmp_path / "books" / "data" / "Paged Book" / "Paged Book.epub") as epub:
+        assert {"ch01.html", "content.opf"} <= set(epub.namelist())
+
+
+def test_download_book_aborts_without_opf(tmp_path):
+    session = fake_session([([file_entry("ch01.html")], None)])
+    assert BookDownloaderService(output_dir=str(tmp_path)).download_book(URL, session) is False
+    assert not (tmp_path / "books" / "data" / "Paged Book" / "Paged Book.epub").exists()
+
+
+def test_download_book_aborts_when_listing_is_short(tmp_path):
+    session = fake_session([([file_entry("content.opf")], None)], count=2)
+    assert BookDownloaderService(output_dir=str(tmp_path)).download_book(URL, session) is False
+
+
+def test_download_book_redownloads_epub_without_opf(tmp_path):
+    book_dir = tmp_path / "books" / "data" / "Paged Book"
+    (book_dir / "book").mkdir(parents=True)
+    with zipfile.ZipFile(book_dir / "Paged Book.epub", "w") as epub:
+        epub.writestr("ch01.html", "<html/>")
+    session = fake_session([([file_entry("content.opf"), file_entry("ch01.html")], None)])
+    assert BookDownloaderService(output_dir=str(tmp_path)).download_book(URL, session) is True
+    with zipfile.ZipFile(book_dir / "Paged Book.epub") as epub:
+        assert "content.opf" in epub.namelist()

@@ -159,6 +159,14 @@ class BookDownloaderService:
             return None
         return dest_path
 
+    def _epub_has_package(self, epub_path: str) -> bool:
+        """True when epub_path is a readable EPUB that contains an OPF package file."""
+        try:
+            with zipfile.ZipFile(epub_path) as epub:
+                return any(name.lower().endswith(".opf") for name in epub.namelist())
+        except (OSError, zipfile.BadZipFile):
+            return False
+
     def _find_package_file(self, temp_dir: str, extension: str) -> str:
         """Find an OPF or NCX file recursively and return its EPUB-relative path."""
         for root, _, files in os.walk(temp_dir):
@@ -301,7 +309,7 @@ class BookDownloaderService:
         epub_path = os.path.join(book_root_dir, epub_filename)
         book_assets_dir = os.path.join(book_root_dir, "book")
         
-        epub_exists = os.path.isfile(epub_path) and os.path.getsize(epub_path) > 0
+        epub_exists = self._epub_has_package(epub_path)
         viewer_needed = getattr(config, "web_viewer", False)
         viewer_exists = os.path.exists(book_assets_dir)
         
@@ -312,22 +320,31 @@ class BookDownloaderService:
                 Logger.info(f"   - Web Viewer: {book_assets_dir}")
             return True
         
-        # 2. Fetch files list
+        # 2. Fetch files list. The API pages it, so follow "next" until it runs out.
         files_url = f"https://learning.oreilly.com/api/v2/epubs/urn:orm:book:{isbn}/files/?limit=1000"
         Logger.info(f"Fetching book file structure...")
+        results = []
+        expected = None
         try:
-            files_resp = session.get(files_url, timeout=15)
-            if files_resp.status_code != 200:
-                Logger.error(f" O'Reilly API returned status {files_resp.status_code} for files list.")
-                return False
-            files_data = files_resp.json()
+            while files_url:
+                files_resp = session.get(files_url, timeout=15)
+                if files_resp.status_code != 200:
+                    Logger.error(f" O'Reilly API returned status {files_resp.status_code} for files list.")
+                    return False
+                files_data = files_resp.json()
+                results.extend(files_data.get("results", []))
+                if expected is None and isinstance(files_data.get("count"), int):
+                    expected = files_data["count"]
+                files_url = files_data.get("next")
         except Exception as e:
             Logger.error(f" Failed to fetch book file structure: {e}")
             return False
 
-        results = files_data.get("results", [])
         if not results:
             Logger.error(" No book files were returned by the O'Reilly API.")
+            return False
+        if expected is not None and len(results) < expected:
+            Logger.error(f" The O'Reilly API listed {len(results)} of {expected} book files. Aborting.")
             return False
 
         Logger.success(f" Found {len(results)} assets (HTML, images, CSS, fonts).")
@@ -382,6 +399,12 @@ class BookDownloaderService:
                 return False
             else:
                 Logger.warning("Non-critical assets failed. Attempting to package EPUB anyway...")
+
+        # Readers and the web viewer can't open a book without its OPF package file.
+        if not any(f.lower().endswith(".opf") for _, _, files in os.walk(temp_dir) for f in files):
+            Logger.error(" The book's OPF package file wasn't downloaded. Aborting EPUB creation.")
+            shutil.rmtree(temp_dir)
+            return False
 
         # 4. Package into EPUB file
         # Create books/{sanitized_title}/ parent directory structure
