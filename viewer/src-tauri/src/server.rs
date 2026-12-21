@@ -23,8 +23,8 @@ use crate::library;
 // gives the same origin on each machine.
 pub const PORTS: std::ops::RangeInclusive<u16> = 8000..=8020;
 
-const INDEX_HTML: &str = include_str!("../../../src/oreilly_downloader/core/resources/templates/library_index.html");
-const PLAYER_HTML: &str = include_str!("../../../src/oreilly_downloader/core/resources/templates/player.html");
+const INDEX_HTML: &str = include_str!("../../pages/index.html");
+const PLAYER_HTML: &str = include_str!("../../pages/player.html");
 const BODY_LIMIT: usize = 32 << 20;
 
 // The downloads folder the server reads. The tray menu can switch it while the server runs.

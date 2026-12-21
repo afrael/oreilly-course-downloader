@@ -31,7 +31,6 @@ from .core.epub import BookDownloaderService
 from .core.config import DownloaderConfig
 from .core.vtt import VttProcessor
 from .core.orchestrator import CourseOrchestrator
-from .core.library_templates import update_offline_library
 from .core.youtube import download_youtube, is_youtube_url
 
 
@@ -103,7 +102,7 @@ def _backfill_course_covers(output_dir: str):
 
 
 def _handle_youtube(url: str, output_dir: str, resolution: str) -> bool:
-    """Downloads a YouTube video or playlist as a course, then refreshes the offline library."""
+    """Downloads a YouTube video or playlist as a course, with a cover thumbnail."""
     ffmpeg_path = SanityUtils.get_ffmpeg_path()
     if not ffmpeg_path:
         Logger.error("FFmpeg is required to merge YouTube video and audio into .mp4 files.")
@@ -114,7 +113,6 @@ def _handle_youtube(url: str, output_dir: str, resolution: str) -> bool:
         Logger.error("Nothing was downloaded from YouTube.")
         return False
     generate_course_cover(course_dir, ffmpeg_path)
-    update_offline_library(output_dir)
     Logger.success(f"Saved YouTube course to: {course_dir}")
     return True
 
@@ -306,7 +304,7 @@ def main():
     dl_group.add_argument(
         "--rebuild-library",
         action="store_true",
-        help="Rewrite the offline library files in <output-dir>/books without downloading anything.\n[Optional]",
+        help="Create missing course thumbnails in <output-dir>/courses without downloading anything.\n[Optional]",
     )
 
     # 5. Browser & Run Options
@@ -364,7 +362,6 @@ def main():
 
     if args.rebuild_library:
         _backfill_course_covers(args.output_dir)
-        update_offline_library(args.output_dir)
         return
 
     if args.youtube or (args.url and is_youtube_url(args.url)):

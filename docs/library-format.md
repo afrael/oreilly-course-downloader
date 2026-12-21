@@ -1,6 +1,6 @@
 # Library folder format
 
-The downloader (Python) writes the library. The viewer (`viewer/`, Rust, and the older `serve_library.py`) reads it and writes back only the three JSON files marked below. This file is the contract between them.
+The downloader (Python) writes the library. The viewer (`viewer/`, Rust) reads it and writes back only the three JSON files marked below. This file is the contract between them.
 
 ## Layout
 
@@ -27,7 +27,7 @@ The downloader (Python) writes the library. The viewer (`viewer/`, Rust, and the
 
 - An audiobook or course folder with no `.mp4` or `.m4a` file is skipped.
 - Track order is natural order on the relative path (`2 - x` before `10 - x`). A leading `NN - ` is dropped from titles and section names.
-- The downloader still writes `index.html`, `player.html`, `serve_library.py` and the launchers into `books/`. The Rust viewer ignores them and serves its own copies, built from the same templates.
+- The viewer serves its own `index.html` and `player.html` (`viewer/pages/`). Libraries from older downloader versions also hold copies of those, `serve_library.py` and `start_library.*` in `books/`; the viewer ignores them.
 
 ## Files the viewer writes
 
@@ -37,7 +37,7 @@ The downloader (Python) writes the library. The viewer (`viewer/`, Rust, and the
 | `books/data/<book>/book/notes.json` | Reader page | Any JSON. Missing reads as `[]` |
 | `<audiobooks\|courses>/<item>/progress.json` | Player page | A JSON object: `last_track`, `completed` (list of tracks), `positions` (track to seconds), `updated` |
 
-The Rust viewer writes each file to a temporary file that then replaces the target, so a crash never leaves half a file. `serve_library.py` does this only for `progress.json`.
+The viewer writes each file to a temporary file that then replaces the target, so a crash never leaves half a file.
 
 ## Covers
 

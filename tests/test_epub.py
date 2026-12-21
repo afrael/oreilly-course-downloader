@@ -212,14 +212,6 @@ def test_download_book_with_web_viewer(tmp_path):
         assert "toc-list" in html_viewer
         assert "loadTableOfContents()" in html_viewer
 
-def test_serve_py_template_syntax():
-    from oreilly_downloader.core.templates import SERVE_PY_TEMPLATE
-    try:
-        compile(SERVE_PY_TEMPLATE, "serve.py", "exec")
-    except SyntaxError as e:
-        pytest.fail(f"SERVE_PY_TEMPLATE contains a Python syntax error: {e}")
-
-
 def test_download_book_skip_if_exists(tmp_path):
     output_dir = os.path.join(tmp_path, "downloads")
     os.makedirs(output_dir, exist_ok=True)

@@ -18,9 +18,9 @@ from .utils import SanityUtils
 from .templates import (
     FONT_FACES_TEMPLATE,
     FORMATTING_OVERRIDES,
-    WEB_VIEWER_HTML_TEMPLATE
+    WEB_VIEWER_HTML_TEMPLATE,
+    ORM_ICONS_CSS_TEMPLATE,
 )
-from .library_templates import ORM_ICONS_CSS_TEMPLATE, write_library_files
 
 init(autoreset=True)
 
@@ -496,15 +496,8 @@ class BookDownloaderService:
                             with open(epub_css_path, "w", encoding="utf-8") as f:
                                 f.write("/* Placeholder stylesheet to prevent console 404 errors */\n")
 
-                    # Only write book reader assets, no individual viewer servers/launchers required.
-
-                    # Write Unified Library Dashboard files in the parent directory (downloads/books/)
-                    library_dir = os.path.dirname(os.path.dirname(book_root_dir))
-                    write_library_files(library_dir)
-
                     Logger.success(f"Successfully created interactive web viewer assets under: {book_assets_dir}")
-                    Logger.success(f"Unified Library Dashboard created/updated at: {library_dir}")
-                    Logger.success(f"Run '{os.path.join(library_dir, 'start_library.bat')}' (Windows) or './start_library.sh' (Mac/Linux) to view all your books!")
+                    Logger.info("Open it from the Offline Library app (viewer/ in this repo).")
                 except Exception as wve:
                     Logger.warning(f"Warning: Could not update interactive web viewer folder: {wve}")
                     Logger.warning("Please close any open start_viewer.bat console window and try again.")

@@ -68,12 +68,10 @@ def test_cli_routes_youtube_urls_without_starting_a_browser(tmp_path, argv):
          patch("oreilly_downloader.cli.SanityUtils.get_ffmpeg_path", return_value="ffmpeg"), \
          patch("oreilly_downloader.cli.download_youtube", return_value=course_dir) as download, \
          patch("oreilly_downloader.cli.generate_course_cover") as cover, \
-         patch("oreilly_downloader.cli.update_offline_library") as library, \
          patch("oreilly_downloader.cli.process_course") as oreilly:
         main()
     download.assert_called_once_with(argv[1], str(tmp_path), "best", "ffmpeg")
     cover.assert_called_once_with(course_dir, "ffmpeg")
-    library.assert_called_once_with(str(tmp_path))
     oreilly.assert_not_called()
 
 
@@ -83,8 +81,8 @@ def test_cli_exits_nonzero_when_nothing_downloads(tmp_path):
     with patch("sys.argv", ["oreilly-dl", "https://youtu.be/gone", "-o", str(tmp_path)]), \
          patch("oreilly_downloader.cli.SanityUtils.get_ffmpeg_path", return_value="ffmpeg"), \
          patch("oreilly_downloader.cli.download_youtube", return_value=None), \
-         patch("oreilly_downloader.cli.update_offline_library") as library, \
+         patch("oreilly_downloader.cli.generate_course_cover") as cover, \
          pytest.raises(SystemExit) as exit_info:
         main()
     assert exit_info.value.code == 1
-    library.assert_not_called()
+    cover.assert_not_called()

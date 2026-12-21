@@ -284,29 +284,7 @@ The Offline Library Dashboard provides a centralized interface for browsing, org
 
 ## 🚀 Launching the Offline Library
 
-After downloading one or more books with `--web-viewer`, the Offline Library Dashboard is ready under `<output-dir>/books/`:
-
-```text
-downloads/
-└── books/
-    ├── data/                    # Book assets & reader files
-    ├── index.html               # Offline Library Dashboard
-    ├── library_state.json       # Library metadata & custom tags
-    ├── serve_library.py         # Local HTTP server
-    ├── start_library.bat        # Windows launcher
-    └── start_library.sh         # Linux/macOS launcher
-```
-
-To start the local library server:
-
-- **Windows:** Double-click `start_library.bat`
-- **Linux/macOS:** Run `./start_library.sh`
-
-The launcher starts a local server and automatically opens the library in your default browser.
-
-### Tray and menu bar app
-
-`viewer/` is the same library as a desktop app with no console window. It sits in the Windows system tray or the macOS menu bar. Its menu has Open library, Choose library folder…, Start at login and Quit. The server runs inside the app (Rust, no Python needed) and serves the same pages and folder layout ([docs/library-format.md](docs/library-format.md)).
+The library is a desktop app in `viewer/`, with no console window. It sits in the Windows system tray or the macOS menu bar. Its menu has Open library, Choose library folder…, Start at login and Quit. The server runs inside the app (Rust, no Python needed) and reads the folders the downloader writes ([docs/library-format.md](docs/library-format.md)).
 
 Build it on each machine (Tauri can't build a Mac app on Windows). You need Rust and the Tauri CLI (`cargo install tauri-cli --locked`).
 
@@ -317,9 +295,10 @@ cargo test             # the server's tests
 ```
 
 - The app serves `downloads/` in this repo by default. Choose library folder… picks another one, and `OREILLY_LIBRARY_DIR` overrides the default.
-- It takes the first free port from 8000 to 8020, as `serve_library.py` does, so reading positions saved in the browser carry over. Quit any running `start_library` server first, or the app takes the next port and starts with an empty browser store.
+- It takes the first free port from 8000 to 8020, as the old `serve_library.py` did, so reading positions saved in the browser carry over.
 - Started at login, it stays in the tray. Started by hand (or a second time), it opens the library.
 - The macOS build hasn't run yet. A locally built app should open without signing, because macOS only quarantines downloaded apps.
+- Libraries made by older versions still hold `index.html`, `player.html`, `serve_library.py` and `start_library.*` in `books/`. The app ignores them, and you can delete them.
 
 ------------------------------------------------------------------------
 
@@ -329,11 +308,7 @@ cargo test             # the server's tests
 <output-dir>/                    # Defaults to 'downloads/' or $OREILLY_OUTPUT_DIR
 ├── books/
 │   ├── data/                    # Downloaded EPUBs & Web Reader assets
-│   ├── index.html               # Offline Library Dashboard
-│   ├── library_state.json       # Library metadata & tags
-│   ├── serve_library.py         # Local HTTP server
-│   ├── start_library.bat        # Windows launcher
-│   └── start_library.sh         # Linux/macOS launcher
+│   └── library_state.json       # Library tags & preferences (written by the app)
 ├── courses/                     # Video & audio course downloads
 │   └── <Course Name>/
 │       ├── course_structure.json
