@@ -298,7 +298,7 @@ cargo test             # the server's tests
 - It takes the first free port from 8000 to 8020, as the old `serve_library.py` did, so reading positions saved in the browser carry over.
 - Started at login, it stays in the tray. Started by hand (or a second time), it opens the library.
 - The macOS build hasn't run yet. A locally built app should open without signing, because macOS only quarantines downloaded apps.
-- Libraries made by older versions still hold `index.html`, `player.html`, `serve_library.py` and `start_library.*` in `books/`. The app ignores them, and you can delete them.
+- Libraries made by older versions keep books in `books/data/`. The app moves them to `books/` on its next start, and the downloader won't run until it has. Old copies of `index.html`, `player.html`, `serve_library.py` and `start_library.*` in `books/` can be deleted.
 
 ------------------------------------------------------------------------
 
@@ -306,9 +306,9 @@ cargo test             # the server's tests
 
 ```text
 <output-dir>/                    # Defaults to 'downloads/' or $OREILLY_OUTPUT_DIR
+├── library_state.json           # Library tags, bookmarks & preferences (written by the app)
 ├── books/
-│   ├── data/                    # Downloaded EPUBs & Web Reader assets
-│   └── library_state.json       # Library tags & preferences (written by the app)
+│   └── <Book Title>/            # The EPUB and its web reader files
 ├── courses/                     # Video & audio course downloads
 │   └── <Course Name>/
 │       ├── course_structure.json

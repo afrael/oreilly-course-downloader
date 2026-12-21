@@ -53,7 +53,6 @@ pub fn router(lib: Library) -> Router {
         .route("/api/books", get(books))
         .route("/api/media", get(media))
         .route("/api/library_state", get(load_state).post(save_state))
-        .route("/api/library_path", get(library_path))
         .fallback(files)
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(middleware::from_fn(local_only))
@@ -121,7 +120,7 @@ async fn media(State(lib): State<Library>, Query(query): Query<HashMap<String, S
 }
 
 fn state_file(root: &Path) -> PathBuf {
-    root.join("books").join("library_state.json")
+    root.join("library_state.json")
 }
 
 async fn load_state(State(lib): State<Library>) -> Response {
@@ -150,19 +149,14 @@ async fn save_state(State(lib): State<Library>, body: Bytes) -> Response {
     save(&state_file(&lib.root()), &body, false)
 }
 
-// The old Python launcher asks this before starting a second server for the same folder.
-async fn library_path(State(lib): State<Library>) -> Response {
-    Json(json!({"path": lib.root().join("books")})).into_response()
-}
-
-// A book's notes.json, as data/<book>/book/notes.json. None for any other path.
+// A book's notes.json, as books/<book>/book/notes.json. None for any other path.
 fn notes_file(root: &Path, path: &str) -> Option<PathBuf> {
     let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-    let ["data", name, "book", "notes.json"] = parts[..] else { return None };
+    let ["books", name, "book", "notes.json"] = parts[..] else { return None };
     if matches!(name, "" | "." | "..") || name.contains(['\\', ':']) {
         return None;
     }
-    let book = root.join("books").join("data").join(name).join("book");
+    let book = root.join("books").join(name).join("book");
     book.is_dir().then(|| book.join("notes.json"))
 }
 
@@ -189,8 +183,9 @@ async fn save_file(root: PathBuf, path: String, body: Body) -> Response {
     error(StatusCode::BAD_REQUEST, "Invalid endpoint")
 }
 
-// Everything else: /audiobooks/... and /courses/... from those folders, the rest from books/.
-async fn files(State(lib): State<Library>, mut req: Request) -> Response {
+// Everything else: files under books/, audiobooks/ and courses/. Nothing else in the library folder
+// is served.
+async fn files(State(lib): State<Library>, req: Request) -> Response {
     let root = lib.root();
     let path = library::unquote(req.uri().path());
     if req.method() == Method::POST {
@@ -199,23 +194,11 @@ async fn files(State(lib): State<Library>, mut req: Request) -> Response {
     if path.ends_with("/book/notes.json") && notes_file(&root, &path).is_some_and(|f| !f.exists()) {
         return json_body(b"[]".to_vec());
     }
-    let raw = req.uri().path().to_string();
-    let first = raw.trim_start_matches('/').split('/').next().unwrap_or("").to_string();
-    let dir = match library::media_kind(&first) {
-        Some(_) => {
-            let rest = raw.trim_start_matches('/').strip_prefix(first.as_str()).unwrap_or("");
-            let rest = format!("/{}", rest.trim_start_matches('/'));
-            let uri = match req.uri().query() {
-                Some(q) => format!("{rest}?{q}"),
-                None => rest,
-            };
-            let Ok(uri) = uri.parse() else { return StatusCode::BAD_REQUEST.into_response() };
-            *req.uri_mut() = uri;
-            root.join(first)
-        }
-        None => root.join("books"),
-    };
-    let mut res = ServeDir::new(dir).oneshot(req).await.into_response();
+    let first = path.trim_start_matches('/').split('/').next().unwrap_or("");
+    if first != "books" && library::media_kind(first).is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let mut res = ServeDir::new(root).oneshot(req).await.into_response();
 
     // mime_guess says audio/m4a, which some players reject. The Python server sent audio/mp4.
 
@@ -259,9 +242,11 @@ mod tests {
         let (status, _, _) = send(&lib, "GET", url, &[("range", "bytes=50-")], "").await;
         assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE);
 
-        write(&root.join("books/library_state.json"), "{}");
-        let (status, _, _) = send(&lib, "GET", "/courses/%2e%2e/books/library_state.json", &[], "").await;
-        assert!(status.is_client_error(), "{status}");
+        write(&root.join("library_state.json"), "{}");
+        for hidden in ["/courses/%2e%2e/library_state.json", "/library_state.json", "/courses/..%5Clibrary_state.json"] {
+            let (status, _, _) = send(&lib, "GET", hidden, &[], "").await;
+            assert!(status.is_client_error(), "{hidden}: {status}");
+        }
 
         let (_, headers, _) = send(&lib, "GET", "/audiobooks/Audio%20B/01%20-%20Module/01%20-%20Intro/02%20-%20Chapter%201.m4a", &[], "").await;
         assert_eq!(headers["content-type"], "audio/mp4");
@@ -302,18 +287,19 @@ mod tests {
         let (_, _, body) = send(&lib, "GET", "/api/library_state", &[], "").await;
         assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), state);
 
-        write(&root.join("books/data/B/book/index.html"), "<html>book</html>");
-        let notes_url = "/data/B/book/notes.json";
+        write(&root.join("books/B/book/index.html"), "<html>book</html>");
+        let notes_url = "/books/B/book/notes.json";
         let (_, _, body) = send(&lib, "GET", notes_url, &[], "").await;
         assert_eq!(body, b"[]");
         let (status, _, _) = send(&lib, "POST", notes_url, &[], r#"[{"text":"hi"}]"#).await;
         assert_eq!(status, StatusCode::OK);
         let (_, _, body) = send(&lib, "GET", notes_url, &[], "").await;
         assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!([{"text": "hi"}]));
-        let (_, _, body) = send(&lib, "GET", "/data/B/book/index.html", &[], "").await;
+        let (_, _, body) = send(&lib, "GET", "/books/B/book/index.html", &[], "").await;
         assert_eq!(body, b"<html>book</html>");
+        assert!(root.join("library_state.json").is_file());
 
-        for bad in ["/data/../book/notes.json", "/data/B/x/book/notes.json", "/data/Missing/book/notes.json", "/somewhere.json"] {
+        for bad in ["/books/../book/notes.json", "/books/B/x/book/notes.json", "/books/Missing/book/notes.json", "/data/B/book/notes.json", "/somewhere.json"] {
             let (status, _, _) = send(&lib, "POST", bad, &[], "[]").await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
         }

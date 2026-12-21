@@ -104,7 +104,7 @@ def test_download_book_success(tmp_path):
     assert success is True
     
     # Check that EPUB is generated in the books subdirectory
-    expected_epub = os.path.join(output_dir, "books", "data", "Test-Driven Development with Python, 2nd Edition", "Test-Driven Development with Python, 2nd Edition.epub")
+    expected_epub = os.path.join(output_dir, "books", "Test-Driven Development with Python, 2nd Edition", "Test-Driven Development with Python, 2nd Edition.epub")
     assert os.path.exists(expected_epub)
 
     # Check zip contents
@@ -193,7 +193,7 @@ def test_download_book_with_web_viewer(tmp_path):
     assert success is True
     
     # Check that EPUB is generated
-    book_root_dir = os.path.join(output_dir, "books", "data", "Interactive Book Test")
+    book_root_dir = os.path.join(output_dir, "books", "Interactive Book Test")
     expected_epub = os.path.join(book_root_dir, "Interactive Book Test.epub")
     assert os.path.exists(expected_epub)
 
@@ -226,7 +226,7 @@ def test_download_book_skip_if_exists(tmp_path):
     # 1. Pretend that the EPUB and web-viewer files already exist
     book_title = "Test-Driven Development with Python, 2nd Edition"
     sanitized_title = "Test-Driven Development with Python, 2nd Edition"
-    book_root_dir = os.path.join(output_dir, "books", "data", sanitized_title)
+    book_root_dir = os.path.join(output_dir, "books", sanitized_title)
     os.makedirs(book_root_dir, exist_ok=True)
     
     epub_path = os.path.join(book_root_dir, f"{sanitized_title}.epub")
@@ -353,7 +353,7 @@ def test_download_book_with_raw_url_string(tmp_path):
     # ISP: Pass raw URL string directly without constructing DownloaderConfig!
     success = service.download_book(url, mock_session)
     assert success is True
-    book_epub = os.path.join(output_dir, "books", "data", "Raw String Book", "Raw String Book.epub")
+    book_epub = os.path.join(output_dir, "books", "Raw String Book", "Raw String Book.epub")
     assert os.path.exists(book_epub)
 
 
@@ -390,14 +390,14 @@ def test_download_book_follows_listing_pages(tmp_path):
     page2 = "https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781491958698/files/?limit=1000&offset=1000"
     session = fake_session([([file_entry("ch01.html")], page2), ([file_entry("content.opf")], None)])
     assert BookDownloaderService(output_dir=str(tmp_path)).download_book(URL, session) is True
-    with zipfile.ZipFile(tmp_path / "books" / "data" / "Paged Book" / "Paged Book.epub") as epub:
+    with zipfile.ZipFile(tmp_path / "books" / "Paged Book" / "Paged Book.epub") as epub:
         assert {"ch01.html", "content.opf"} <= set(epub.namelist())
 
 
 def test_download_book_aborts_without_opf(tmp_path):
     session = fake_session([([file_entry("ch01.html")], None)])
     assert BookDownloaderService(output_dir=str(tmp_path)).download_book(URL, session) is False
-    assert not (tmp_path / "books" / "data" / "Paged Book" / "Paged Book.epub").exists()
+    assert not (tmp_path / "books" / "Paged Book" / "Paged Book.epub").exists()
 
 
 def test_download_book_aborts_when_listing_is_short(tmp_path):
@@ -406,7 +406,7 @@ def test_download_book_aborts_when_listing_is_short(tmp_path):
 
 
 def test_download_book_redownloads_epub_without_opf(tmp_path):
-    book_dir = tmp_path / "books" / "data" / "Paged Book"
+    book_dir = tmp_path / "books" / "Paged Book"
     (book_dir / "book").mkdir(parents=True)
     with zipfile.ZipFile(book_dir / "Paged Book.epub", "w") as epub:
         epub.writestr("ch01.html", "<html/>")

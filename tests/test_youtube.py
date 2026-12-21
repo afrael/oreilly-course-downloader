@@ -86,3 +86,17 @@ def test_cli_exits_nonzero_when_nothing_downloads(tmp_path):
         main()
     assert exit_info.value.code == 1
     cover.assert_not_called()
+
+
+def test_cli_refuses_an_old_layout_library(tmp_path, monkeypatch):
+    # Books in books/data/ would be missed and downloaded again; the Offline Library app moves them.
+    from oreilly_downloader.cli import main
+
+    monkeypatch.undo()  # restores the real layout check that conftest stubs out
+    (tmp_path / "books" / "data" / "Old Book").mkdir(parents=True)
+    with patch("sys.argv", ["oreilly-dl", "https://youtu.be/abc", "-o", str(tmp_path)]), \
+         patch("oreilly_downloader.cli.download_youtube") as download, \
+         pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 1
+    download.assert_not_called()

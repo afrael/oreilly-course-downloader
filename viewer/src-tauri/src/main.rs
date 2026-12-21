@@ -44,14 +44,20 @@ fn saved_choice(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join("library-folder.txt"))
 }
 
-// The downloads folder holds books/, audiobooks/ and courses/. Choosing books/ itself works too.
+// The downloads folder holds books/, audiobooks/ and courses/. Choosing one of those works too.
 fn normalize(dir: PathBuf) -> PathBuf {
-    if !dir.join("books").is_dir() && dir.join("data").is_dir() {
-        if let Some(parent) = dir.parent() {
-            return parent.to_path_buf();
-        }
+    match dir.parent() {
+        Some(parent) if !has_library(&dir) && has_library(parent) => parent.to_path_buf(),
+        _ => dir,
     }
-    dir
+}
+
+// Brings an old-layout library up to date and says what it couldn't move.
+fn migrate(app: &AppHandle, root: &Path) {
+    let problems = library::migrate(root);
+    if !problems.is_empty() {
+        notify(app, &format!("Couldn't fully update the library layout: {}.", problems.join("; ")));
+    }
 }
 
 fn has_library(root: &Path) -> bool {
@@ -89,6 +95,7 @@ fn choose_folder(app: &AppHandle) {
                 notify(&app, &format!("{} has no books, audiobooks or courses folder.", root.display()));
                 return;
             }
+            migrate(&app, &root);
             let saved = saved_choice(&app).and_then(|file| {
                 std::fs::create_dir_all(file.parent()?).ok()?;
                 std::fs::write(&file, root.to_string_lossy().as_bytes()).ok()
@@ -151,6 +158,7 @@ fn main() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let root = initial_root(app.handle());
+            migrate(app.handle(), &root);
             let library = server::Library::new(root.clone());
             let url = start_server(app.handle(), library.clone());
             let status_line = if url.is_some() { status_text(&root) } else { "No free port from 8000 to 8020".to_string() };

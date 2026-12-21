@@ -1,8 +1,8 @@
 // The library's folder layout and what the pages read from it: book metadata and covers, the
 // audiobook and course scan, and playback progress. Ported from library_serve.py.template.
 //
-// `root` is the downloads folder: books/ (books/data/<book>/book/, library_state.json),
-// audiobooks/<item>/ and courses/<item>/. docs/library-format.md describes it.
+// `root` is the downloads folder: library_state.json, books/<book>/book/, audiobooks/<item>/ and
+// courses/<item>/. docs/library-format.md describes it.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -556,8 +556,8 @@ fn first_with_ext(dir: &Path, ext: &str, fallback: &str) -> PathBuf {
 }
 
 // One book's card: metadata from its OPF (or toc.ncx), a guessed category and its cover.
-fn book_entry(data_dir: &Path, folder: &str) -> Option<Value> {
-    let book_dir = data_dir.join(folder).join("book");
+fn book_entry(books_dir: &Path, folder: &str) -> Option<Value> {
+    let book_dir = books_dir.join(folder).join("book");
     if !book_dir.join("index.html").exists() {
         return None;
     }
@@ -594,10 +594,10 @@ fn book_entry(data_dir: &Path, folder: &str) -> Option<Value> {
     if !guessed.is_empty() {
         category = guessed.to_string();
     }
-    let cover_url = find_cover(&book_dir).map_or(String::new(), |rel| format!("/data/{}/book/{}", quote(folder), quote(&rel)));
+    let cover_url = find_cover(&book_dir).map_or(String::new(), |rel| format!("/books/{}/book/{}", quote(folder), quote(&rel)));
     Some(json!({
         "type": "book",
-        "folder": format!("data/{folder}"),
+        "folder": format!("books/{folder}"),
         "title": title,
         "author": author,
         "publisher": publisher,
@@ -611,12 +611,70 @@ fn book_entry(data_dir: &Path, folder: &str) -> Option<Value> {
 
 // Every book, then every audiobook and course: the library page's whole list.
 pub fn list_library(root: &Path) -> Vec<Value> {
-    let data_dir = root.join("books").join("data");
-    let mut books: Vec<Value> = subfolders(&data_dir).iter().filter_map(|f| book_entry(&data_dir, f)).collect();
+    let books_dir = root.join("books");
+    let mut books: Vec<Value> = subfolders(&books_dir).iter().filter_map(|f| book_entry(&books_dir, f)).collect();
     let mut media = scan_media(root);
     borrow_book_covers(&mut media, &books);
     books.extend(media);
     books
+}
+
+// Moves a library from the old layout (books/data/<book>, books/library_state.json) to the current
+// one (books/<book>, library_state.json at the root). Safe to run on every start. Returns what it
+// couldn't move.
+pub fn migrate(root: &Path) -> Vec<String> {
+    let mut problems = Vec::new();
+    let books = root.join("books");
+    let old_data = books.join("data");
+    if let Ok(entries) = fs::read_dir(&old_data) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let target = books.join(entry.file_name());
+            if target.exists() {
+                problems.push(format!("books/{name} already exists, so books/data/{name} wasn't moved"));
+            } else if let Err(e) = fs::rename(entry.path(), &target) {
+                problems.push(format!("couldn't move books/data/{name}: {e}"));
+            }
+        }
+
+        // Fails, and keeps the folder, while anything is left in it.
+
+        let _ = fs::remove_dir(&old_data);
+    }
+
+    let old_state = books.join("library_state.json");
+    let new_state = root.join("library_state.json");
+    if old_state.is_file() {
+        if new_state.exists() {
+            problems.push("library_state.json is in both the library folder and books/, so books/library_state.json wasn't moved".into());
+        } else {
+            match fs::read_to_string(&old_state).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+                Some(mut state) => {
+                    rename_book_keys(&mut state);
+                    match write_json(&new_state, &state) {
+                        Ok(()) => {
+                            let _ = fs::remove_file(&old_state);
+                        }
+                        Err(e) => problems.push(format!("couldn't write library_state.json: {e}")),
+                    }
+                }
+                None => problems.push("books/library_state.json isn't valid JSON, so it wasn't moved".into()),
+            }
+        }
+    }
+    problems
+}
+
+// The reading list is [folder, state] pairs. Books moved from data/<book> to books/<book>.
+fn rename_book_keys(state: &mut Value) {
+    let Some(reading) = state.get_mut("reading").and_then(Value::as_array_mut) else { return };
+    for entry in reading {
+        if let Some(Value::String(folder)) = entry.get_mut(0) {
+            if let Some(rest) = folder.strip_prefix("data/") {
+                *folder = format!("books/{rest}");
+            }
+        }
+    }
 }
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -971,7 +1029,7 @@ pub(crate) mod tests {
     #[test]
     fn list_library_reads_opf_metadata_and_cover() {
         let (_tmp, root) = downloads();
-        let book = root.join("books/data/Some Book/book");
+        let book = root.join("books/Some Book/book");
         write(&book.join("index.html"), "");
         write(&book.join("images/cover.jpg"), "");
         write(
@@ -982,9 +1040,9 @@ pub(crate) mod tests {
                 "<dc:description><p>A <b>fast</b> tour.</p></dc:description></metadata></package>",
             ),
         );
-        write(&root.join("books/data/No Index/book/content.opf"), "");
+        write(&root.join("books/No Index/book/content.opf"), "");
         let items = by_folder(list_library(&root));
-        let entry = &items["data/Some Book"];
+        let entry = &items["books/Some Book"];
         // CRLF reads as "\n", as in Python's text mode.
         assert_eq!(entry["title"], "Learning\nRust");
         assert_eq!(entry["author"], "Ann");
@@ -992,9 +1050,50 @@ pub(crate) mod tests {
         assert_eq!(entry["year"], "2024");
         assert_eq!(entry["description"], "A fast tour.");
         assert_eq!(entry["category"], "Programming Languages");
-        assert_eq!(entry["cover_url"], "/data/Some%20Book/book/images/cover.jpg");
-        assert!(!items.contains_key("data/No Index"));
+        assert_eq!(entry["cover_url"], "/books/Some%20Book/book/images/cover.jpg");
+        assert!(!items.contains_key("books/No Index"));
         assert!(items.contains_key("courses/Course A"));
+    }
+
+    #[test]
+    fn migrate_moves_books_and_state_once() {
+        let (_tmp, root) = downloads();
+        write(&root.join("books/data/Old Book/book/index.html"), "");
+        write(&root.join("books/data/Clash/book/index.html"), "old");
+        write(&root.join("books/Clash/book/index.html"), "new");
+        let state = json!({"version": 1, "preferences": {"theme": "dark"}, "reading": [
+            ["data/Old Book", {"bookmarked": true}], ["courses/Course A", {"progress": 5}], ["data/x/y", {}]
+        ]});
+        write(&root.join("books/library_state.json"), state.to_string());
+
+        let problems = migrate(&root);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("Clash"));
+        assert!(root.join("books/Old Book/book/index.html").is_file());
+        assert!(root.join("books/data/Clash").is_dir(), "a clash stays put");
+        assert_eq!(fs::read_to_string(root.join("books/Clash/book/index.html")).unwrap(), "new");
+        assert!(!root.join("books/library_state.json").exists());
+        let moved: Value = serde_json::from_str(&fs::read_to_string(root.join("library_state.json")).unwrap()).unwrap();
+        assert_eq!(moved["preferences"], state["preferences"]);
+        assert_eq!(moved["reading"][0][0], "books/Old Book");
+        assert_eq!(moved["reading"][1][0], "courses/Course A");
+        assert_eq!(moved["reading"][2][0], "books/x/y");
+
+        // Once the clash is cleared, a second run finishes and removes books/data.
+        fs::remove_dir_all(root.join("books/Clash")).unwrap();
+        assert!(migrate(&root).is_empty());
+        assert!(!root.join("books/data").exists());
+        assert!(migrate(&root).is_empty());
+    }
+
+    #[test]
+    fn migrate_keeps_both_state_files_when_both_exist() {
+        let (_tmp, root) = downloads();
+        write(&root.join("books/library_state.json"), "{}");
+        write(&root.join("library_state.json"), r#"{"version":1}"#);
+        assert_eq!(migrate(&root).len(), 1);
+        assert!(root.join("books/library_state.json").exists());
+        assert_eq!(fs::read_to_string(root.join("library_state.json")).unwrap(), r#"{"version":1}"#);
     }
 
     #[test]

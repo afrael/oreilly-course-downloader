@@ -79,6 +79,14 @@ def _handle_on24_vtt(on24_vtt: str, event_name: str, output_dir: str):
             Logger.info(f"Success! Saved standalone transcript to: {out_path}")
 
 
+def _has_old_library_layout(output_dir: str) -> bool:
+    """True while books still sit in books/data/, which the Offline Library app moves to books/.
+
+    Downloading then would miss the existing books and fetch them all again.
+    """
+    return os.path.isdir(os.path.join(output_dir, "books", "data"))
+
+
 def _backfill_course_covers(output_dir: str):
     """Creates cover.jpg for downloaded courses that don't have one yet."""
     courses_dir = os.path.join(output_dir, "courses")
@@ -355,6 +363,13 @@ def main():
 
     # Draw beautiful product banner
     Logger.banner()
+
+    if _has_old_library_layout(args.output_dir):
+        Logger.error(
+            f"{os.path.join(args.output_dir, 'books', 'data')} uses the old library layout. "
+            "Open the Offline Library app once to update it, then run this again."
+        )
+        sys.exit(1)
 
     if args.on24_vtt:
         _handle_on24_vtt(args.on24_vtt, args.event_name, args.output_dir)

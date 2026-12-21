@@ -304,7 +304,7 @@ class BookDownloaderService:
         Logger.success(f"Title: {book_title}")
 
         # Check if the book is already fully downloaded and packaged
-        book_root_dir = os.path.join(self.output_dir, "books", "data", sanitized_title)
+        book_root_dir = os.path.join(self.output_dir, "books", sanitized_title)
         epub_filename = f"{sanitized_title}.epub"
         epub_path = os.path.join(book_root_dir, epub_filename)
         book_assets_dir = os.path.join(book_root_dir, "book")
@@ -408,7 +408,7 @@ class BookDownloaderService:
 
         # 4. Package into EPUB file
         # Create books/{sanitized_title}/ parent directory structure
-        book_root_dir = os.path.join(self.output_dir, "books", "data", sanitized_title)
+        book_root_dir = os.path.join(self.output_dir, "books", sanitized_title)
         os.makedirs(book_root_dir, exist_ok=True)
 
         epub_filename = f"{sanitized_title}.epub"
