@@ -29,8 +29,11 @@ const PLAYER_HTML: &str = include_str!("../../pages/player.html");
 // The book reader the downloader writes into each book (books/<book>/book/index.html).
 const READER_HTML: &str = include_str!("../../../src/oreilly_downloader/core/resources/templates/web_viewer.html");
 
-// No page declares an icon, so browsers ask for /favicon.ico on every page, book readers included.
+// The pages name /icon.png as their icon. /favicon.ico is for anything that asks by the
+// conventional name. A browser that cached a missing /favicon.ico from the old Python server still
+// loads /icon.png, because it's a new URL.
 const FAVICON: &[u8] = include_bytes!("../icons/icon.ico");
+const ICON_PNG: &[u8] = include_bytes!("../icons/128x128.png");
 const BODY_LIMIT: usize = 32 << 20;
 
 // The downloads folder the server reads. The tray menu can switch it while the server runs.
@@ -57,6 +60,7 @@ pub fn router(lib: Library) -> Router {
         .route("/index.html", get(|| async { Html(INDEX_HTML) }))
         .route("/player.html", get(|| async { Html(PLAYER_HTML) }))
         .route("/favicon.ico", get(|| async { ([(header::CONTENT_TYPE, "image/x-icon")], FAVICON) }))
+        .route("/icon.png", get(|| async { ([(header::CONTENT_TYPE, "image/png")], ICON_PNG) }))
         .route("/api/books", get(books))
         .route("/api/media", get(media))
         .route("/api/library_state", get(load_state).post(save_state))
@@ -335,6 +339,7 @@ mod tests {
         assert!(headers["content-type"].starts_with("text/html"));
         assert!(page.contains("let opfFile = 'OEBPS/content.opf';") && page.contains("let ncxFile = 'OEBPS/toc.ncx';"));
         assert!(page.contains("Offline Book Reader") && !page.contains("PLACEHOLDER"));
+        assert!(page.contains(r#"href="/icon.png""#), "the reader names the app icon");
         assert!(root.join("library_state.json").is_file());
 
         for bad in ["/books/../book/notes.json", "/books/B/x/book/notes.json", "/books/Missing/book/notes.json", "/data/B/book/notes.json", "/somewhere.json"] {
@@ -360,8 +365,9 @@ mod tests {
         let (_tmp, root) = downloads();
         let lib = Library::new(root);
         for page in ["/", "/index.html", "/player.html"] {
-            let (status, headers, _) = send(&lib, "GET", page, &[], "").await;
+            let (status, headers, body) = send(&lib, "GET", page, &[], "").await;
             assert_eq!(status, StatusCode::OK, "{page}");
+            assert!(String::from_utf8(body).unwrap().contains(r#"<link rel="icon" type="image/png" href="/icon.png">"#), "{page}");
             assert!(headers["content-type"].starts_with("text/html"));
             assert_eq!(headers["cache-control"], "no-cache, no-store, must-revalidate");
         }
@@ -369,5 +375,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(headers["content-type"], "image/x-icon");
         assert_eq!(body, FAVICON);
+        let (status, headers, body) = send(&lib, "GET", "/icon.png", &[], "").await;
+        assert_eq!((status, headers["content-type"].as_str()), (StatusCode::OK, "image/png"));
+        assert_eq!(body, ICON_PNG);
     }
 }

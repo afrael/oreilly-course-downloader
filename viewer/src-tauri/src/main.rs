@@ -4,6 +4,7 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod covers;
 mod library;
 mod server;
 
@@ -25,7 +26,40 @@ const LOG_NAME: &str = "offline-library";
 struct Tray {
     library: server::Library,
     status: MenuItem<Wry>,
+    rebuild: MenuItem<Wry>,
     url: Option<String>,
+}
+
+const REBUILD_LABEL: &str = "Rebuild library";
+
+// What --rebuild-library does, from the menu: updates an old layout and makes missing course
+// thumbnails. The item is disabled while it runs, so it can't start twice.
+fn rebuild_library(app: &AppHandle) {
+    let tray = app.state::<Tray>();
+    let _ = tray.rebuild.set_enabled(false);
+    let _ = tray.rebuild.set_text("Rebuilding library…");
+    let root = tray.library.root();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        log::info!("Rebuilding {}", root.display());
+        migrate(&app, &root);
+        let message = match covers::rebuild(&root, covers::find_ffmpeg().as_deref()) {
+            Err(err) => err,
+            Ok(done) if done.made == 0 && done.failed.is_empty() => "Library rebuilt. Every course already has a thumbnail.".to_string(),
+            Ok(done) => {
+                let mut text = format!("Library rebuilt. Created {} course thumbnail(s).", done.made);
+                if !done.failed.is_empty() {
+                    text.push_str(&format!(" FFmpeg couldn't read a video in: {}.", done.failed.join(", ")));
+                }
+                text + " Reload the library page to see them."
+            }
+        };
+        log::info!("{message}");
+        let _ = app.notification().builder().title(APP_NAME).body(&message).show();
+        let tray = app.state::<Tray>();
+        let _ = tray.rebuild.set_text(REBUILD_LABEL);
+        let _ = tray.rebuild.set_enabled(true);
+    });
 }
 
 // Shows a notification and keeps it in the log, since a notification is gone once dismissed.
@@ -192,6 +226,7 @@ fn main() {
             let status = MenuItem::with_id(app, "status", status_line, false, None::<&str>)?;
             let login_on = app.autolaunch().is_enabled().unwrap_or(false);
             let login = CheckMenuItem::with_id(app, "login", "Start at login", true, login_on, None::<&str>)?;
+            let rebuild = MenuItem::with_id(app, "rebuild", REBUILD_LABEL, true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
                 &[
@@ -199,6 +234,7 @@ fn main() {
                     &PredefinedMenuItem::separator(app)?,
                     &MenuItem::with_id(app, "open", "Open library", true, None::<&str>)?,
                     &MenuItem::with_id(app, "folder", "Choose library folder…", true, None::<&str>)?,
+                    &rebuild,
                     &MenuItem::with_id(app, "log", "Open log", true, None::<&str>)?,
                     &PredefinedMenuItem::separator(app)?,
                     &login,
@@ -206,7 +242,7 @@ fn main() {
                 ],
             )?;
             let serving = url.is_some();
-            app.manage(Tray { library, status, url });
+            app.manage(Tray { library, status, rebuild, url });
 
             TrayIconBuilder::with_id("main")
                 .tooltip(APP_NAME)
@@ -217,6 +253,7 @@ fn main() {
                     "open" => open_library(app),
                     "folder" => choose_folder(app),
                     "log" => open_log(app),
+                    "rebuild" => rebuild_library(app),
                     "login" => {
                         let autostart = app.autolaunch();
                         let on = autostart.is_enabled().unwrap_or(false);

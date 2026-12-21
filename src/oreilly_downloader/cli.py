@@ -312,7 +312,8 @@ def main():
     dl_group.add_argument(
         "--rebuild-library",
         action="store_true",
-        help="Create missing course thumbnails in <output-dir>/courses without downloading anything.\n[Optional]",
+        help="Create missing course thumbnails in <output-dir>/courses without downloading anything.\n"
+        "The Offline Library app's Rebuild library menu item does the same.\n[Optional]",
     )
 
     # 5. Browser & Run Options

@@ -195,7 +195,7 @@ fn cached_duration(path: &Path) -> f64 {
 
 // Media files under item_dir as "/"-separated relative paths, in natural order. Like os.walk, it
 // doesn't descend into linked folders.
-fn list_tracks(item_dir: &Path) -> Vec<String> {
+pub(crate) fn list_tracks(item_dir: &Path) -> Vec<String> {
     fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) {
         let Ok(entries) = fs::read_dir(dir) else { return };
         for entry in entries.flatten() {

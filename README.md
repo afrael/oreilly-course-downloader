@@ -284,7 +284,7 @@ The Offline Library Dashboard provides a centralized interface for browsing, org
 
 ## 🚀 Launching the Offline Library
 
-The library is a desktop app in `viewer/`, with no console window. It sits in the Windows system tray or the macOS menu bar. Its menu has Open library, Choose library folder…, Open log, Start at login and Quit. The server runs inside the app (Rust, no Python needed) and reads the folders the downloader writes ([docs/library-format.md](docs/library-format.md)).
+The library is a desktop app in `viewer/`, with no console window. It sits in the Windows system tray or the macOS menu bar. Its menu has Open library, Choose library folder…, Rebuild library, Open log, Start at login and Quit. The server runs inside the app (Rust, no Python needed) and reads the folders the downloader writes ([docs/library-format.md](docs/library-format.md)).
 
 Build it on each machine (Tauri can't build a Mac app on Windows). You need Rust and the Tauri CLI (`cargo install tauri-cli --locked`).
 
@@ -296,6 +296,7 @@ cargo test             # the server's tests
 
 - The app serves `downloads/` in this repo by default. Choose library folder… picks another one, and `OREILLY_LIBRARY_DIR` overrides the default.
 - It takes the first free port from 8000 to 8020, as the old `serve_library.py` did, so reading positions saved in the browser carry over.
+- Rebuild library creates a thumbnail for each course without one, as `oreilly-dl --rebuild-library` does (this needs FFmpeg). It also updates an old library layout. A notification says what it did.
 - Started at login, it stays in the tray. Started by hand (or a second time), it opens the library.
 - The macOS build hasn't run yet. A locally built app should open without signing, because macOS only quarantines downloaded apps.
 - Libraries made by older versions keep books in `books/data/`. The app moves them to `books/` on its next start, and the downloader won't run until it has. Old copies of `index.html`, `player.html`, `serve_library.py` and `start_library.*` in `books/` can be deleted.
