@@ -4,3 +4,6 @@
 /icons/ios/
 /icons/Square*Logo.png
 /icons/StoreLogo.png
+
+# The root .gitignore ignores *.json; this one is the app config.
+!/tauri.conf.json
