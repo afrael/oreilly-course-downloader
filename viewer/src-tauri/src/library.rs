@@ -186,6 +186,8 @@ fn cached_duration(path: &Path) -> f64 {
     if let Some(d) = DURATIONS.lock().unwrap().get(&key) {
         return *d;
     }
+    #[cfg(test)]
+    tests::DURATION_READS.lock().unwrap().push(path.to_path_buf());
     let d = mp4_duration(path);
     DURATIONS.lock().unwrap().insert(key, d);
     d
@@ -696,6 +698,9 @@ pub(crate) mod tests {
     use std::sync::atomic::AtomicUsize;
 
     // A fresh temp folder per test, removed on drop.
+    // Every file cached_duration actually reads, so a test can see the cache at work.
+    pub(crate) static DURATION_READS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
     pub(crate) struct TempDir(pub(crate) PathBuf);
 
     impl TempDir {
@@ -993,9 +998,12 @@ pub(crate) mod tests {
         let duration = |root: &Path| by_folder(scan_media(root))["courses/Timed"]["duration"].as_i64().unwrap();
         assert_eq!(duration(&root), 150);
         assert_eq!(by_folder(scan_media(&root))["courses/Course A"]["duration"], 0);
+        let reads = || DURATION_READS.lock().unwrap().iter().filter(|p| p.ends_with("Timed/02 - B.mp4")).count();
+        assert_eq!(reads(), 1, "the second scan reuses the cached length");
         // A different size changes the cache key, so the new length is read.
         write(&root.join("courses/Timed/02 - B.mp4"), [mp4_bytes(30.0, 0), vec![0; 10]].concat());
         assert_eq!(duration(&root), 90);
+        assert_eq!(reads(), 2);
     }
 
     #[test]

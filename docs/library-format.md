@@ -27,6 +27,7 @@ The downloader (Python) writes the library. The viewer (`viewer/`, Rust) reads i
 - An audiobook or course folder with no `.mp4` or `.m4a` file is skipped.
 - Track order is natural order on the relative path (`2 - x` before `10 - x`). A leading `NN - ` is dropped from titles and section names.
 - The viewer serves only `books/`, `audiobooks/` and `courses/`, plus its own pages (`viewer/pages/`) and `/api/`.
+- For a book's `index.html`, the viewer serves the current reader (`web_viewer.html`) with the OPF and NCX paths named in that file, so reader fixes reach books downloaded earlier. A page that names neither is served as it is.
 - An item's notes and progress stay in its own folder, so copying or deleting an item takes them along, and a sync conflict costs one item, not the whole library.
 
 ## Old layout

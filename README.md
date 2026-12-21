@@ -284,7 +284,7 @@ The Offline Library Dashboard provides a centralized interface for browsing, org
 
 ## 🚀 Launching the Offline Library
 
-The library is a desktop app in `viewer/`, with no console window. It sits in the Windows system tray or the macOS menu bar. Its menu has Open library, Choose library folder…, Start at login and Quit. The server runs inside the app (Rust, no Python needed) and reads the folders the downloader writes ([docs/library-format.md](docs/library-format.md)).
+The library is a desktop app in `viewer/`, with no console window. It sits in the Windows system tray or the macOS menu bar. Its menu has Open library, Choose library folder…, Open log, Start at login and Quit. The server runs inside the app (Rust, no Python needed) and reads the folders the downloader writes ([docs/library-format.md](docs/library-format.md)).
 
 Build it on each machine (Tauri can't build a Mac app on Windows). You need Rust and the Tauri CLI (`cargo install tauri-cli --locked`).
 

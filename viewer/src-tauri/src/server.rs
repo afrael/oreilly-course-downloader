@@ -2,7 +2,7 @@
 // files (with Range requests, so players can seek), and the JSON files the pages save.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 
 use axum::body::{to_bytes, Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Query, Request, State};
@@ -11,6 +11,7 @@ use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use tower::ServiceExt;
@@ -25,6 +26,9 @@ pub const PORTS: std::ops::RangeInclusive<u16> = 8000..=8020;
 
 const INDEX_HTML: &str = include_str!("../../pages/index.html");
 const PLAYER_HTML: &str = include_str!("../../pages/player.html");
+// The book reader the downloader writes into each book (books/<book>/book/index.html).
+const READER_HTML: &str = include_str!("../../../src/oreilly_downloader/core/resources/templates/web_viewer.html");
+
 // No page declares an icon, so browsers ask for /favicon.ico on every page, book readers included.
 const FAVICON: &[u8] = include_bytes!("../icons/icon.ico");
 const BODY_LIMIT: usize = 32 << 20;
@@ -141,7 +145,10 @@ fn save(target: &Path, body: &[u8], object_only: bool) -> Response {
     }
     match library::write_json(target, &data) {
         Ok(()) => success(),
-        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(e) => {
+            log::warn!("Couldn't save {}: {e}", target.display());
+            error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string())
+        }
     }
 }
 
@@ -186,6 +193,18 @@ async fn save_file(root: PathBuf, path: String, body: Body) -> Response {
     error(StatusCode::BAD_REQUEST, "Invalid endpoint")
 }
 
+static PACKAGE_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"let (opfFile|ncxFile) = '([^']*)';").expect("static regex"));
+
+// A book's index.html is the reader as it was when the book downloaded. This returns the current
+// reader with that book's OPF and NCX paths, so reader fixes reach books downloaded earlier. None
+// when the old page doesn't name both paths; it's then served as it is.
+fn current_reader(old_page: &Path) -> Option<String> {
+    let old = std::fs::read_to_string(old_page).ok()?;
+    let path_of = |name: &str| PACKAGE_PATH.captures_iter(&old).find(|c| &c[1] == name).map(|c| c[2].to_string());
+    let (opf, ncx) = (path_of("opfFile")?, path_of("ncxFile")?);
+    Some(READER_HTML.replace("__OPF_FILE_PLACEHOLDER__", &opf).replace("__NCX_FILE_PLACEHOLDER__", &ncx))
+}
+
 // Everything else: files under books/, audiobooks/ and courses/. Nothing else in the library folder
 // is served.
 async fn files(State(lib): State<Library>, req: Request) -> Response {
@@ -200,6 +219,13 @@ async fn files(State(lib): State<Library>, req: Request) -> Response {
     let first = path.trim_start_matches('/').split('/').next().unwrap_or("");
     if first != "books" && library::media_kind(first).is_none() {
         return StatusCode::NOT_FOUND.into_response();
+    }
+    if let ["books", name, "book", "index.html"] = path.trim_start_matches('/').split('/').collect::<Vec<_>>()[..] {
+        if !matches!(name, "" | "." | "..") {
+            if let Some(page) = current_reader(&root.join("books").join(name).join("book").join("index.html")) {
+                return Html(page).into_response();
+            }
+        }
     }
     let mut res = ServeDir::new(root).oneshot(req).await.into_response();
 
@@ -291,6 +317,7 @@ mod tests {
         assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), state);
 
         write(&root.join("books/B/book/index.html"), "<html>book</html>");
+        write(&root.join("books/R/book/index.html"), "<script>let opfFile = 'OEBPS/content.opf';\nlet ncxFile = 'OEBPS/toc.ncx';</script>");
         let notes_url = "/books/B/book/notes.json";
         let (_, _, body) = send(&lib, "GET", notes_url, &[], "").await;
         assert_eq!(body, b"[]");
@@ -298,8 +325,16 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let (_, _, body) = send(&lib, "GET", notes_url, &[], "").await;
         assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!([{"text": "hi"}]));
+        // A page that doesn't name its package files is served as it is.
         let (_, _, body) = send(&lib, "GET", "/books/B/book/index.html", &[], "").await;
         assert_eq!(body, b"<html>book</html>");
+        // A reader page is replaced by the current reader, keeping the book's package paths.
+        let (status, headers, body) = send(&lib, "GET", "/books/R/book/index.html?ch=ch01.html", &[], "").await;
+        let page = String::from_utf8(body).unwrap();
+        assert_eq!(status, StatusCode::OK);
+        assert!(headers["content-type"].starts_with("text/html"));
+        assert!(page.contains("let opfFile = 'OEBPS/content.opf';") && page.contains("let ncxFile = 'OEBPS/toc.ncx';"));
+        assert!(page.contains("Offline Book Reader") && !page.contains("PLACEHOLDER"));
         assert!(root.join("library_state.json").is_file());
 
         for bad in ["/books/../book/notes.json", "/books/B/x/book/notes.json", "/books/Missing/book/notes.json", "/data/B/book/notes.json", "/somewhere.json"] {

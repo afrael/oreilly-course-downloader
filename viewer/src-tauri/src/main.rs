@@ -15,10 +15,12 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Wry};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 const APP_NAME: &str = "Offline Library";
+const LOG_NAME: &str = "offline-library";
 
 struct Tray {
     library: server::Library,
@@ -26,8 +28,18 @@ struct Tray {
     url: Option<String>,
 }
 
+// Shows a notification and keeps it in the log, since a notification is gone once dismissed.
 fn notify(app: &AppHandle, body: &str) {
+    log::warn!("{body}");
     let _ = app.notification().builder().title(APP_NAME).body(body).show();
+}
+
+fn open_log(app: &AppHandle) {
+    let Ok(dir) = app.path().app_log_dir() else { return };
+    let file = dir.join(format!("{LOG_NAME}.log"));
+    if let Err(err) = app.opener().open_path(file.to_string_lossy(), None::<&str>) {
+        notify(app, &format!("Couldn't open the log at {}: {err}", file.display()));
+    }
 }
 
 fn open_library(app: &AppHandle) {
@@ -106,6 +118,7 @@ fn choose_folder(app: &AppHandle) {
             let tray = app.state::<Tray>();
             tray.library.set(root.clone());
             let _ = tray.status.set_text(status_text(&root));
+            log::info!("Library folder is now {}", root.display());
         }
     });
 }
@@ -150,6 +163,17 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_library(app)))
         .plugin(tauri_plugin_autostart::Builder::new().app_name(APP_NAME).args(["--autostart"]).build())
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .clear_targets()
+                .target(Target::new(TargetKind::LogDir { file_name: Some(LOG_NAME.into()) }))
+                .level(log::LevelFilter::Warn)
+                .level_for("offline_library", log::LevelFilter::Info)
+                .timezone_strategy(TimezoneStrategy::UseLocal)
+                .max_file_size(1_000_000)
+                .rotation_strategy(RotationStrategy::KeepOne)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
@@ -162,6 +186,9 @@ fn main() {
             let library = server::Library::new(root.clone());
             let url = start_server(app.handle(), library.clone());
             let status_line = if url.is_some() { status_text(&root) } else { "No free port from 8000 to 8020".to_string() };
+            if let Some(url) = &url {
+                log::info!("Serving {} at {url}", root.display());
+            }
             let status = MenuItem::with_id(app, "status", status_line, false, None::<&str>)?;
             let login_on = app.autolaunch().is_enabled().unwrap_or(false);
             let login = CheckMenuItem::with_id(app, "login", "Start at login", true, login_on, None::<&str>)?;
@@ -172,6 +199,7 @@ fn main() {
                     &PredefinedMenuItem::separator(app)?,
                     &MenuItem::with_id(app, "open", "Open library", true, None::<&str>)?,
                     &MenuItem::with_id(app, "folder", "Choose library folder…", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "log", "Open log", true, None::<&str>)?,
                     &PredefinedMenuItem::separator(app)?,
                     &login,
                     &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
@@ -188,6 +216,7 @@ fn main() {
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "open" => open_library(app),
                     "folder" => choose_folder(app),
+                    "log" => open_log(app),
                     "login" => {
                         let autostart = app.autolaunch();
                         let on = autostart.is_enabled().unwrap_or(false);
