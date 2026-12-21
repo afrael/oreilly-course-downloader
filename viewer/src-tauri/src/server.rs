@@ -25,6 +25,8 @@ pub const PORTS: std::ops::RangeInclusive<u16> = 8000..=8020;
 
 const INDEX_HTML: &str = include_str!("../../pages/index.html");
 const PLAYER_HTML: &str = include_str!("../../pages/player.html");
+// No page declares an icon, so browsers ask for /favicon.ico on every page, book readers included.
+const FAVICON: &[u8] = include_bytes!("../icons/icon.ico");
 const BODY_LIMIT: usize = 32 << 20;
 
 // The downloads folder the server reads. The tray menu can switch it while the server runs.
@@ -50,6 +52,7 @@ pub fn router(lib: Library) -> Router {
         .route("/", get(|| async { Html(INDEX_HTML) }))
         .route("/index.html", get(|| async { Html(INDEX_HTML) }))
         .route("/player.html", get(|| async { Html(PLAYER_HTML) }))
+        .route("/favicon.ico", get(|| async { ([(header::CONTENT_TYPE, "image/x-icon")], FAVICON) }))
         .route("/api/books", get(books))
         .route("/api/media", get(media))
         .route("/api/library_state", get(load_state).post(save_state))
@@ -327,5 +330,9 @@ mod tests {
             assert!(headers["content-type"].starts_with("text/html"));
             assert_eq!(headers["cache-control"], "no-cache, no-store, must-revalidate");
         }
+        let (status, headers, body) = send(&lib, "GET", "/favicon.ico", &[], "").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers["content-type"], "image/x-icon");
+        assert_eq!(body, FAVICON);
     }
 }
