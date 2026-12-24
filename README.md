@@ -31,7 +31,8 @@ A powerful, high-performance Python CLI for downloading **O'Reilly Learning** co
 - Fast search & metadata inspector
 - Reading progress & persistent custom tags
 - Keyboard navigation (arrows, space, enter, search shortcuts)
-- Dark & Light themes
+- Themes: Dark, Light, Dracula, Catppuccin and Sepia (defined in `viewer/pages/themes.css`)
+- Settings screen for the library, book reader, player and tray app
 - Automatic cover image detection
 
 ## Downloader Engine
@@ -284,7 +285,7 @@ The Offline Library Dashboard provides a centralized interface for browsing, org
 
 ## 🚀 Launching the Offline Library
 
-The library is a desktop app in `viewer/`, with no console window. It sits in the Windows system tray or the macOS menu bar. Its menu has Open library, Choose library folder…, Rebuild library, Open log, Start at login and Quit. The server runs inside the app (Rust, no Python needed) and reads the folders the downloader writes ([docs/library-format.md](docs/library-format.md)).
+The library is a desktop app in `viewer/`, with no console window. It sits in the Windows system tray or the macOS menu bar. Its menu has Open library, Choose library folder…, Rebuild library, Open log, Start at login and Quit. The library's settings screen can change the folder and Start at login too. The server runs inside the app (Rust, no Python needed) and reads the folders the downloader writes ([docs/library-format.md](docs/library-format.md)).
 
 Build it on each machine (Tauri can't build a Mac app on Windows). You need Rust and the Tauri CLI (`cargo install tauri-cli --locked`).
 

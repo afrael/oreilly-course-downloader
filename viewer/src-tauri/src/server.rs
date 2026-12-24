@@ -26,6 +26,7 @@ pub const PORTS: std::ops::RangeInclusive<u16> = 8000..=8020;
 
 const INDEX_HTML: &str = include_str!("../../pages/index.html");
 const PLAYER_HTML: &str = include_str!("../../pages/player.html");
+const THEMES_CSS: &str = include_str!("../../pages/themes.css");
 // The book reader the downloader writes into each book (books/<book>/book/index.html).
 const READER_HTML: &str = include_str!("../../../src/oreilly_downloader/core/resources/templates/web_viewer.html");
 
@@ -54,16 +55,19 @@ impl Library {
     }
 }
 
-pub fn router(lib: Library) -> Router {
+// app_routes are the ones that need the tray app. They get the same host and origin checks.
+pub fn router(lib: Library, app_routes: Router<Library>) -> Router {
     Router::new()
         .route("/", get(|| async { Html(INDEX_HTML) }))
         .route("/index.html", get(|| async { Html(INDEX_HTML) }))
         .route("/player.html", get(|| async { Html(PLAYER_HTML) }))
+        .route("/themes.css", get(|| async { ([(header::CONTENT_TYPE, "text/css")], THEMES_CSS) }))
         .route("/favicon.ico", get(|| async { ([(header::CONTENT_TYPE, "image/x-icon")], FAVICON) }))
         .route("/icon.png", get(|| async { ([(header::CONTENT_TYPE, "image/png")], ICON_PNG) }))
         .route("/api/books", get(books))
         .route("/api/media", get(media))
         .route("/api/library_state", get(load_state).post(save_state))
+        .merge(app_routes)
         .fallback(files)
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(middleware::from_fn(local_only))
@@ -99,7 +103,7 @@ async fn no_cache(mut res: Response) -> Response {
     res
 }
 
-fn error(status: StatusCode, message: &str) -> Response {
+pub fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"status": "error", "message": message}))).into_response()
 }
 
@@ -251,7 +255,7 @@ mod tests {
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
-        let res = router(lib.clone()).oneshot(req.body(Body::from(body.to_string())).unwrap()).await.unwrap();
+        let res = router(lib.clone(), Router::new()).oneshot(req.body(Body::from(body.to_string())).unwrap()).await.unwrap();
         let status = res.status();
         let headers = res.headers().iter().map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string())).collect();
         (status, headers, to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec())
@@ -353,7 +357,7 @@ mod tests {
         let (_tmp, root) = downloads();
         let lib = Library::new(root);
         let req = Request::builder().uri("/api/books").header("host", "evil.example:8000").body(Body::empty()).unwrap();
-        assert_eq!(router(lib.clone()).oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
+        assert_eq!(router(lib.clone(), Router::new()).oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
         let (status, _, _) = send(&lib, "POST", "/api/library_state", &[("origin", "https://evil.example")], "{}").await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         let (status, _, _) = send(&lib, "POST", "/api/library_state", &[("origin", "http://localhost:8000")], "{}").await;
@@ -378,5 +382,76 @@ mod tests {
         let (status, headers, body) = send(&lib, "GET", "/icon.png", &[], "").await;
         assert_eq!((status, headers["content-type"].as_str()), (StatusCode::OK, "image/png"));
         assert_eq!(body, ICON_PNG);
+    }
+
+    #[tokio::test]
+    async fn every_theme_and_font_in_the_pickers_is_defined() {
+        let (_tmp, root) = downloads();
+        let (status, headers, body) = send(&Library::new(root), "GET", "/themes.css", &[], "").await;
+        assert_eq!((status, headers["content-type"].as_str()), (StatusCode::OK, "text/css"));
+        let css = String::from_utf8(body).unwrap();
+        let picker = INDEX_HTML.split_once(r#"<select id="theme-select""#).unwrap().1.split_once("</select>").unwrap().0;
+        let names: Vec<_> = picker.split(r#"<option value=""#).skip(1).map(|o| o.split_once('"').unwrap().0).collect();
+        assert_eq!(names, ["dark", "light", "dracula", "catppuccin", "sepia"]);
+
+        // Dark is the :root default. The others must set every colour that dark sets.
+        let tokens = |block: &str| -> Vec<String> {
+            let body = css.split_once(&format!("{block} {{")).unwrap_or_else(|| panic!("no {block}")).1.split_once('}').unwrap().0;
+            body.lines().filter_map(|l| l.trim().split_once(':')).map(|(k, _)| k.to_string()).filter(|k| k != "scrollbar-color").collect()
+        };
+        for name in &names[1..] {
+            assert_eq!(tokens(&format!("[data-theme=\"{name}\"]")), tokens(":root"), "{name}");
+        }
+        for font in ["system", "serif", "mono"] {
+            assert!(INDEX_HTML.contains(&format!("['{font}', ")), "{font}");
+            assert_eq!(tokens(&format!("[data-font=\"{font}\"]")), ["--ui-font", "--heading-font"], "{font}");
+        }
+        for page in [INDEX_HTML, PLAYER_HTML] {
+            assert!(page.contains(r#"href="/themes.css""#));
+        }
+    }
+
+    // The settings screen writes the values that the reader and the player read when they open.
+    #[test]
+    fn settings_match_the_reader_and_the_player() {
+        let options = |key: &str| -> Vec<&str> {
+            let line = INDEX_HTML.lines().find(|l| l.contains(&format!("stored('{key}'"))).unwrap_or_else(|| panic!("no {key}"));
+            line.split("[['").nth(1).map_or(vec!["small", "medium", "large"], |list| {
+                list.split("], ['").map(|o| o.split('\'').next().unwrap()).collect()
+            })
+        };
+        for (key, setter, count) in [
+            ("reader-theme", "setReaderTheme", 3),
+            ("reader-fontfamily", "setFontFamily", 3),
+            ("reader-fontsize-name", "setFontSize", 3),
+            ("reader-width-name", "setReaderWidth", 3),
+        ] {
+            assert!(READER_HTML.contains(&format!("localStorage.getItem('{key}')")), "{key}");
+            let values = options(key);
+            assert_eq!(values.len(), count, "{key}");
+            for value in values {
+                assert!(READER_HTML.contains(&format!("onclick=\"{setter}('{value}')\"")), "{key} {value}");
+            }
+        }
+        assert!(INDEX_HTML.contains("stored('player-rate'") && PLAYER_HTML.contains("localStorage.getItem('player-rate')"));
+        let rates = INDEX_HTML.split_once("options: ['0.75'").unwrap().1.split_once(']').unwrap().0;
+        for rate in format!("'0.75'{rates}").split(", ") {
+            assert!(PLAYER_HTML.contains(&format!("<option value=\"{}\">", rate.trim_matches('\''))), "{rate}");
+        }
+    }
+
+    #[tokio::test]
+    async fn app_routes_refuse_other_sites() {
+        let (_tmp, root) = downloads();
+        let app = router(Library::new(root), Router::new().route("/api/app", get(|| async { "ok" }).post(|| async { "ok" })));
+        for (method, host, origin, expected) in [
+            ("GET", "localhost:8000", "http://localhost:8000", StatusCode::OK),
+            ("POST", "localhost:8000", "http://localhost:8000", StatusCode::OK),
+            ("POST", "localhost:8000", "https://evil.example", StatusCode::FORBIDDEN),
+            ("GET", "evil.example", "http://localhost:8000", StatusCode::FORBIDDEN),
+        ] {
+            let req = Request::builder().method(method).uri("/api/app").header("host", host).header("origin", origin).body(Body::empty()).unwrap();
+            assert_eq!(app.clone().oneshot(req).await.unwrap().status(), expected, "{method} {host} {origin}");
+        }
     }
 }

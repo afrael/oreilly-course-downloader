@@ -10,6 +10,12 @@ mod server;
 
 use std::path::{Path, PathBuf};
 
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde_json::{json, Value};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -27,6 +33,7 @@ struct Tray {
     library: server::Library,
     status: MenuItem<Wry>,
     rebuild: MenuItem<Wry>,
+    login: CheckMenuItem<Wry>,
     url: Option<String>,
 }
 
@@ -36,6 +43,9 @@ const REBUILD_LABEL: &str = "Rebuild library";
 // thumbnails. The item is disabled while it runs, so it can't start twice.
 fn rebuild_library(app: &AppHandle) {
     let tray = app.state::<Tray>();
+    if !tray.rebuild.is_enabled().unwrap_or(true) {
+        return;
+    }
     let _ = tray.rebuild.set_enabled(false);
     let _ = tray.rebuild.set_text("Rebuilding library…");
     let root = tray.library.root();
@@ -130,11 +140,13 @@ fn status_text(root: &Path) -> String {
     }
 }
 
-fn choose_folder(app: &AppHandle) {
+// Drops done when the picker closes and the choice is saved.
+fn choose_folder(app: &AppHandle, done: Option<tokio::sync::oneshot::Sender<()>>) {
     let app = app.clone();
     app.dialog().file().set_title("Choose the downloads folder (it holds books, audiobooks and courses)").pick_folder({
         let app = app.clone();
         move |picked| {
+            let _done = done;
             let Some(dir) = picked.and_then(|p| p.into_path().ok()) else { return };
             let root = normalize(dir);
             if !has_library(&root) {
@@ -157,6 +169,50 @@ fn choose_folder(app: &AppHandle) {
     });
 }
 
+fn starts_at_login(app: &AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+fn set_start_at_login(app: &AppHandle, on: bool) {
+    if on != starts_at_login(app) {
+        let autostart = app.autolaunch();
+        if let Err(err) = if on { autostart.enable() } else { autostart.disable() } {
+            notify(app, &format!("Couldn't change Start at login: {err}"));
+        }
+    }
+    let _ = app.state::<Tray>().login.set_checked(starts_at_login(app));
+}
+
+fn app_info(app: &AppHandle, library: &server::Library) -> Response {
+    Json(json!({"folder": library.root().display().to_string(), "startAtLogin": starts_at_login(app)})).into_response()
+}
+
+// The settings screen's side of the tray menu. A page can only ask for the folder picker. It can't
+// name a folder, so it can't make the server read from anywhere the user didn't pick.
+async fn app_action(app: AppHandle, library: server::Library, request: Value) -> Response {
+    match (request["action"].as_str(), request["on"].as_bool()) {
+        (Some("start-at-login"), Some(on)) => set_start_at_login(&app, on),
+        (Some("choose-folder"), _) => {
+            let (done, closed) = tokio::sync::oneshot::channel();
+            choose_folder(&app, Some(done));
+            let _ = closed.await;
+        }
+        (Some("rebuild"), _) => rebuild_library(&app),
+        (Some("open-log"), _) => open_log(&app),
+        _ => return server::error(StatusCode::BAD_REQUEST, "Unknown action"),
+    }
+    app_info(&app, &library)
+}
+
+fn app_routes(app: &AppHandle) -> Router<server::Library> {
+    let (reader, writer) = (app.clone(), app.clone());
+    Router::new().route(
+        "/api/app",
+        get(move |State(library): State<server::Library>| async move { app_info(&reader, &library) })
+            .post(move |State(library): State<server::Library>, Json(request): Json<Value>| app_action(writer, library, request)),
+    )
+}
+
 // Binds the first free port now, so a failure shows in the menu right away, then serves on Tauri's
 // runtime. Returns the library's URL.
 fn start_server(app: &AppHandle, library: server::Library) -> Option<String> {
@@ -172,7 +228,7 @@ fn start_server(app: &AppHandle, library: server::Library) -> Option<String> {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let result = match tokio::net::TcpListener::from_std(listener) {
-            Ok(listener) => axum::serve(listener, server::router(library)).await,
+            Ok(listener) => axum::serve(listener, server::router(library, app_routes(&app))).await,
             Err(err) => Err(err),
         };
         if let Err(err) = result {
@@ -224,8 +280,7 @@ fn main() {
                 log::info!("Serving {} at {url}", root.display());
             }
             let status = MenuItem::with_id(app, "status", status_line, false, None::<&str>)?;
-            let login_on = app.autolaunch().is_enabled().unwrap_or(false);
-            let login = CheckMenuItem::with_id(app, "login", "Start at login", true, login_on, None::<&str>)?;
+            let login = CheckMenuItem::with_id(app, "login", "Start at login", true, starts_at_login(app.handle()), None::<&str>)?;
             let rebuild = MenuItem::with_id(app, "rebuild", REBUILD_LABEL, true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
@@ -242,7 +297,7 @@ fn main() {
                 ],
             )?;
             let serving = url.is_some();
-            app.manage(Tray { library, status, rebuild, url });
+            app.manage(Tray { library, status, rebuild, login, url });
 
             TrayIconBuilder::with_id("main")
                 .tooltip(APP_NAME)
@@ -251,17 +306,10 @@ fn main() {
                 .show_menu_on_left_click(true)
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "open" => open_library(app),
-                    "folder" => choose_folder(app),
+                    "folder" => choose_folder(app, None),
                     "log" => open_log(app),
                     "rebuild" => rebuild_library(app),
-                    "login" => {
-                        let autostart = app.autolaunch();
-                        let on = autostart.is_enabled().unwrap_or(false);
-                        if let Err(err) = if on { autostart.disable() } else { autostart.enable() } {
-                            notify(app, &format!("Couldn't change Start at login: {err}"));
-                        }
-                        let _ = login.set_checked(autostart.is_enabled().unwrap_or(on));
-                    }
+                    "login" => set_start_at_login(app, !starts_at_login(app)),
 
                     // Saves write through temporary files, so stopping mid-request can't tear one.
 

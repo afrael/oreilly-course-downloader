@@ -8,47 +8,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/themes.css">
   <style>
-    /* Tokens copied from library_index.html so the player matches the dashboard. */
-    :root {
-      --bg-color: #09090b;
-      --panel-bg: #121216;
-      --card-bg: #18181c;
-      --card-hover-bg: #222329;
-      --border-color: rgba(255, 255, 255, 0.08);
-      --text-color: #f4f4f5;
-      --text-muted: #a1a1aa;
-      --accent-color: #ef4444;
-      --accent-hover: #dc2626;
-      --success-color: #22c55e;
-      --kbd-bg: #27272a;
-      --scrollbar-thumb: #3f3f46;
-      color-scheme: dark;
-      scrollbar-color: var(--scrollbar-thumb) transparent;
-    }
-
-    [data-theme="light"] {
-      --bg-color: #f4f4f5;
-      --panel-bg: #ffffff;
-      --card-bg: #fafafa;
-      --card-hover-bg: #f4f4f5;
-      --border-color: rgba(0, 0, 0, 0.08);
-      --text-color: #09090b;
-      --text-muted: #71717a;
-      --accent-color: #ef4444;
-      --accent-hover: #dc2626;
-      --success-color: #16a34a;
-      --kbd-bg: #e4e4e7;
-      --scrollbar-thumb: #d4d4d8;
-      color-scheme: light;
-    }
-
     * { scrollbar-width: thin; box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
       background-color: var(--bg-color);
       color: var(--text-color);
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: var(--ui-font);
       height: 100vh;
       overflow: hidden;
       display: flex;
@@ -89,7 +56,7 @@
     .back-link:hover { color: var(--accent-color); }
 
     .item-title {
-      font-family: 'Outfit', sans-serif;
+      font-family: var(--heading-font);
       font-size: 1.05rem;
       font-weight: 700;
       letter-spacing: -0.02em;
@@ -135,7 +102,7 @@
     }
 
     .track-btn:hover { color: var(--text-color); background-color: var(--card-hover-bg); }
-    .track-btn.active { color: #ffffff; background-color: var(--accent-color); }
+    .track-btn.active { color: var(--on-accent); background-color: var(--accent-color); }
 
     .track-num {
       font-variant-numeric: tabular-nums;
@@ -153,7 +120,7 @@
     }
 
     .track-btn.done .track-check { visibility: visible; }
-    .track-btn.active .track-check { color: #ffffff; }
+    .track-btn.active .track-check { color: var(--on-accent); }
 
     .sidebar-footer {
       padding: 12px 20px;
@@ -186,7 +153,7 @@
     .now-playing { min-width: 0; }
 
     .now-title {
-      font-family: 'Outfit', sans-serif;
+      font-family: var(--heading-font);
       font-size: 1.1rem;
       font-weight: 600;
       overflow: hidden;
@@ -252,7 +219,7 @@
       display: flex;
       align-items: center;
       gap: 28px;
-      background: linear-gradient(135deg, rgba(239, 68, 68, 0.08) 0%, transparent 80%);
+      background: linear-gradient(135deg, color-mix(in srgb, var(--accent-color) 8%, transparent) 0%, transparent 80%);
       border: 1px solid var(--border-color);
       padding: 28px 32px;
       border-radius: 14px;
@@ -341,7 +308,7 @@
 
     .message h2 {
       color: var(--accent-color);
-      font-family: 'Outfit', sans-serif;
+      font-family: var(--heading-font);
       margin-bottom: 6px;
     }
 
@@ -416,16 +383,17 @@
     let activeLine = -1;
     let lastSave = 0;
 
-    // Theme comes from the dashboard's saved preferences.
+    // Theme and font come from the dashboard's saved preferences.
     async function applyTheme() {
-      let theme = null;
+      let prefs = {};
       try {
         const res = await fetch('/api/library_state');
-        theme = (await res.json()).preferences?.theme;
+        prefs = (await res.json()).preferences || {};
       } catch (e) {
-        try { theme = JSON.parse(localStorage.getItem('library-data-v1'))?.preferences?.theme; } catch (_) {}
+        try { prefs = JSON.parse(localStorage.getItem('library-data-v1'))?.preferences || {}; } catch (_) {}
       }
-      document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+      document.documentElement.setAttribute('data-theme', prefs.theme || 'dark');
+      document.documentElement.setAttribute('data-font', prefs.font || 'default');
     }
 
     function showMessage(title, detail) {

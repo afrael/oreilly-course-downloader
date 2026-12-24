@@ -1,0 +1,138 @@
+/* Colours and interface fonts for the library and player pages.
+   The book reader has its own colour and font settings.
+   To add a theme, copy a [data-theme] block here, set every value,
+   and add an <option> with the same name to #theme-select in index.html.
+   The dark theme is the default, so an unknown name shows as dark. */
+
+:root {
+  --bg-color: #09090b;
+  --panel-bg: #121216;
+  --card-bg: #18181c;
+  --card-hover-bg: #222329;
+  --border-color: rgba(255, 255, 255, 0.08);
+  --text-color: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --accent-color: #ef4444;
+  --accent-hover: #dc2626;
+  --on-accent: #ffffff;
+  --secondary-color: #3b82f6;
+  --success-color: #22c55e;
+  --kbd-bg: #27272a;
+  --shadow-color: rgba(0, 0, 0, 0.4);
+  --drawer-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
+  --focus-ring: rgba(239, 68, 68, 0.4);
+  --scrollbar-thumb: #3f3f46;
+  color-scheme: dark;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+[data-theme="light"] {
+  --bg-color: #f4f4f5;
+  --panel-bg: #ffffff;
+  --card-bg: #fafafa;
+  --card-hover-bg: #f4f4f5;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --text-color: #09090b;
+  --text-muted: #71717a;
+  --accent-color: #ef4444;
+  --accent-hover: #dc2626;
+  --on-accent: #ffffff;
+  --secondary-color: #2563eb;
+  --success-color: #16a34a;
+  --kbd-bg: #e4e4e7;
+  --shadow-color: rgba(0, 0, 0, 0.05);
+  --drawer-shadow: -8px 0 24px rgba(0, 0, 0, 0.1);
+  --focus-ring: rgba(239, 68, 68, 0.2);
+  --scrollbar-thumb: #d4d4d8;
+  color-scheme: light;
+}
+
+/* https://draculatheme.com/spec. Muted text is lighter than Dracula's Comment colour,
+   which is too faint for body text on these backgrounds. */
+[data-theme="dracula"] {
+  --bg-color: #21222c;
+  --panel-bg: #282a36;
+  --card-bg: #343746;
+  --card-hover-bg: #44475a;
+  --border-color: rgba(248, 248, 242, 0.12);
+  --text-color: #f8f8f2;
+  --text-muted: #b6bcd6;
+  --accent-color: #ff79c6;
+  --accent-hover: #ff92df;
+  --on-accent: #282a36;
+  --secondary-color: #bd93f9;
+  --success-color: #50fa7b;
+  --kbd-bg: #44475a;
+  --shadow-color: rgba(0, 0, 0, 0.4);
+  --drawer-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
+  --focus-ring: rgba(255, 121, 198, 0.4);
+  --scrollbar-thumb: #6272a4;
+  color-scheme: dark;
+}
+
+/* Catppuccin Mocha, https://catppuccin.com/palette */
+[data-theme="catppuccin"] {
+  --bg-color: #1e1e2e;
+  --panel-bg: #181825;
+  --card-bg: #313244;
+  --card-hover-bg: #45475a;
+  --border-color: rgba(205, 214, 244, 0.12);
+  --text-color: #cdd6f4;
+  --text-muted: #a6adc8;
+  --accent-color: #cba6f7;
+  --accent-hover: #b4befe;
+  --on-accent: #11111b;
+  --secondary-color: #89b4fa;
+  --success-color: #a6e3a1;
+  --kbd-bg: #45475a;
+  --shadow-color: rgba(0, 0, 0, 0.4);
+  --drawer-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
+  --focus-ring: rgba(203, 166, 247, 0.4);
+  --scrollbar-thumb: #585b70;
+  color-scheme: dark;
+}
+
+/* Warm paper with a terracotta accent */
+[data-theme="sepia"] {
+  --bg-color: #f0eee6;
+  --panel-bg: #faf9f5;
+  --card-bg: #f5f3ec;
+  --card-hover-bg: #e8e5d9;
+  --border-color: rgba(61, 57, 41, 0.14);
+  --text-color: #3d3929;
+  --text-muted: #6b6651;
+  --accent-color: #b5532f;
+  --accent-hover: #9a4526;
+  --on-accent: #ffffff;
+  --secondary-color: #4a6f8f;
+  --success-color: #4f7a3a;
+  --kbd-bg: #e3dfd1;
+  --shadow-color: rgba(61, 57, 41, 0.1);
+  --drawer-shadow: -8px 0 24px rgba(61, 57, 41, 0.15);
+  --focus-ring: rgba(181, 83, 47, 0.25);
+  --scrollbar-thumb: #cfcab8;
+  color-scheme: light;
+}
+
+/* Interface fonts. To add one, copy a [data-font] block and add its name
+   to the Interface font options in SETTINGS in index.html. */
+
+:root {
+  --ui-font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --heading-font: 'Outfit', sans-serif;
+}
+
+[data-font="system"] {
+  --ui-font: system-ui, sans-serif;
+  --heading-font: var(--ui-font);
+}
+
+[data-font="serif"] {
+  --ui-font: Georgia, 'Times New Roman', serif;
+  --heading-font: var(--ui-font);
+}
+
+[data-font="mono"] {
+  --ui-font: 'Cascadia Mono', Consolas, Menlo, monospace;
+  --heading-font: var(--ui-font);
+}
