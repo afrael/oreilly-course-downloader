@@ -27,6 +27,24 @@ class ExecutionContext:
     ks: Optional[str] = None
 
 
+def course_title(context: "ExecutionContext", structure: dict) -> str:
+    """The course's title from the browser tab, without a "[Video]" or "[Audiobook]" suffix.
+
+    O'Reilly can open a course on its first chapter, where the tab reads "<chapter> - <course>",
+    so a leading title of one of the course's own chapters is dropped.
+    """
+    raw_title = getattr(context.scraper, "course_title", "") or getattr(getattr(context.driver, "navigation", None), "title", "") or ""
+    title = re.sub(
+        r'\s*[\(\[](video|book|audiobook|audio\s+book)[\)\]]\s*$', "", str(raw_title), flags=re.IGNORECASE
+    ).strip()
+    chapters = [item["title"] for lessons in structure.values() for items in lessons.values() for item in items]
+    for chapter in sorted(filter(None, chapters), key=len, reverse=True):
+        if title.startswith(f"{chapter} - "):
+            title = title[len(chapter) + 3:].strip()
+            break
+    return title or "OReilly Extracted Item"
+
+
 class ContentStrategy(ABC):
     """Abstract Strategy interface for downloading different O'Reilly content types (OCP & SRP)."""
     @abstractmethod
@@ -144,15 +162,7 @@ class CourseStrategy(ContentStrategy):
         if not structure:
             raise RuntimeError(f"Failed to extract course structure for {url}.")
 
-        # Dynamically extract course title from driver title (prefer landing page title from scraper)
-        raw_title = getattr(context.scraper, "course_title", "") or getattr(getattr(context.driver, "navigation", None), "title", "") or ""
-        cleaned_title = re.sub(
-            r'\s*[\(\[](video|book|audiobook|audio\s+book)[\)\]]\s*$', "", str(raw_title), flags=re.IGNORECASE
-        ).strip()
-        if not cleaned_title:
-            cleaned_title = "OReilly Extracted Item"
-
-        course = build_course(structure, title=cleaned_title)
+        course = build_course(structure, title=course_title(context, structure))
         base_dir = os.path.join(context.downloader.output_dir, "courses")
         course_dir = PathManager.get_course_dir(base_dir, course.title)
         os.makedirs(course_dir, exist_ok=True)
@@ -229,14 +239,7 @@ class AudiobookStrategy(ContentStrategy):
         if not structure:
             raise RuntimeError(f"Failed to extract audiobook structure for {url}.")
 
-        raw_title = getattr(context.scraper, "course_title", "") or getattr(getattr(context.driver, "navigation", None), "title", "") or ""
-        cleaned_title = re.sub(
-            r'\s*[\(\[](video|book|audiobook|audio\s+book)[\)\]]\s*$', "", str(raw_title), flags=re.IGNORECASE
-        ).strip()
-        if not cleaned_title:
-            cleaned_title = "OReilly Extracted Item"
-
-        course = build_course(structure, title=cleaned_title)
+        course = build_course(structure, title=course_title(context, structure))
         base_dir = os.path.join(context.downloader.output_dir, "audiobooks")
         course_dir = PathManager.get_course_dir(base_dir, course.title)
         os.makedirs(course_dir, exist_ok=True)
