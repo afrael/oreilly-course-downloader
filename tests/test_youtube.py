@@ -1,10 +1,11 @@
+import json
 import os
 from unittest.mock import patch
 
 import pytest
 import yt_dlp
 
-from oreilly_downloader.core.youtube import build_options, is_youtube_url
+from oreilly_downloader.core.youtube import build_options, download_youtube, is_youtube_url
 
 
 @pytest.mark.parametrize("url, expected", [
@@ -39,6 +40,30 @@ def test_long_titles_are_capped_at_80_characters(tmp_path):
     folder, name = os.path.split(os.path.relpath(saved_path(tmp_path, {"title": "x" * 200}), "courses"))
     assert folder == "x" * 80
     assert name == "x" * 80 + ".mp4"
+
+
+@pytest.mark.parametrize("info, files, expected, videos", [
+    ({"title": "Go: Fast | Safe", "webpage_url": "https://y/1"}, ["a.mp4"], "Go: Fast | Safe\n",
+     [{"title": "Go: Fast | Safe", "url": "https://y/1"}]),
+    ({"title": "List", "entries": [{"title": "One", "webpage_url": "https://y/1"}, None, {"title": "Two", "webpage_url": "https://y/2"}]},
+     ["a.mp4", "b.mp4"], "List\n", [{"title": "One", "url": "https://y/1"}, {"title": "Two", "url": "https://y/2"}]),
+    (None, ["a.mp4"], None, None),
+    ({"title": "Gone"}, [], None, None),
+])
+def test_download_saves_the_original_title_and_structure(tmp_path, info, files, expected, videos):
+    def extract_info(ydl, url):
+        for name in files:
+            ydl._post_hooks[0](str(tmp_path / name))
+        return info
+
+    with patch.object(yt_dlp.YoutubeDL, "extract_info", extract_info):
+        assert download_youtube("https://youtu.be/abc", str(tmp_path)) == (str(tmp_path) if files else None)
+    title_file = tmp_path / "title.txt"
+    assert (title_file.read_text(encoding="utf-8") if title_file.exists() else None) == expected
+    structure = tmp_path / "course_structure.json"
+    assert structure.exists() == (videos is not None)
+    if videos is not None:
+        assert json.loads(structure.read_text(encoding="utf-8")) == {f"Lesson 1: {info['title']}": {"Videos": videos}}
 
 
 def test_options_save_mp4_and_skip_the_rest_of_a_playlist_for_watch_urls(tmp_path):

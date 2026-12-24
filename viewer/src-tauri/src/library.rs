@@ -121,7 +121,7 @@ fn natural_key(text: &str) -> Vec<Part> {
 
 static INDEX_PREFIX: LazyLock<Regex> = LazyLock::new(|| re(r"^\d+\s*-\s*"));
 
-fn strip_index(name: &str) -> String {
+pub(crate) fn strip_index(name: &str) -> String {
     INDEX_PREFIX.replace(name, "").into_owned()
 }
 
@@ -196,20 +196,24 @@ fn cached_duration(path: &Path) -> f64 {
 // Media files under item_dir as "/"-separated relative paths, in natural order. Like os.walk, it
 // doesn't descend into linked folders.
 pub(crate) fn list_tracks(item_dir: &Path) -> Vec<String> {
-    fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) {
+    list_files(item_dir, is_media)
+}
+
+pub(crate) fn list_files(item_dir: &Path, wanted: fn(&str) -> bool) -> Vec<String> {
+    fn walk(dir: &Path, rel: &str, wanted: fn(&str) -> bool, out: &mut Vec<String>) {
         let Ok(entries) = fs::read_dir(dir) else { return };
         for entry in entries.flatten() {
             let Ok(name) = entry.file_name().into_string() else { continue };
             let child = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
             if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                walk(&entry.path(), &child, out);
-            } else if is_media(&name) {
+                walk(&entry.path(), &child, wanted, out);
+            } else if wanted(&name) {
                 out.push(child);
             }
         }
     }
     let mut tracks = Vec::new();
-    walk(item_dir, "", &mut tracks);
+    walk(item_dir, "", wanted, &mut tracks);
     tracks.sort_by_cached_key(|t| natural_key(t));
     tracks
 }
@@ -223,6 +227,16 @@ fn read_progress(item_dir: &Path) -> Map<String, Value> {
             _ => None,
         })
         .unwrap_or_default()
+}
+
+// The title.txt the downloader saves, else the folder name. A folder name can't hold characters
+// like ":" and is cut at 80 characters.
+pub(crate) fn media_title(item_dir: &Path) -> String {
+    let saved = fs::read_to_string(item_dir.join("title.txt")).unwrap_or_default();
+    match saved.trim_start_matches('\u{feff}').lines().map(str::trim).find(|l| !l.is_empty()) {
+        Some(title) => title.to_string(),
+        None => item_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+    }
 }
 
 fn truthy(v: &Value) -> bool {
@@ -294,6 +308,7 @@ pub fn scan_media(root: &Path) -> Vec<Value> {
                 continue;
             }
             let progress = read_progress(&item_dir);
+            let title = media_title(&item_dir);
             let durations: Vec<(String, f64)> = tracks.iter().map(|t| (t.clone(), cached_duration(&item_dir.join(t)))).collect();
             let total: f64 = durations.iter().map(|(_, d)| d).sum();
             let noun = if kind == "audiobook" { "chapters" } else { "videos" };
@@ -302,18 +317,19 @@ pub fn scan_media(root: &Path) -> Vec<Value> {
             items.push(json!({
                 "type": kind,
                 "folder": format!("{prefix}/{name}"),
-                "title": name,
+                "title": title,
                 "author": "Unknown",
                 "publisher": "Unknown",
                 "date": "",
                 "year": "",
                 "description": format!("{} {noun} available offline.", tracks.len()),
-                "category": guess_category(&name, ""),
+                "category": guess_category(&title, ""),
                 "cover_url": cover_url,
                 "track_count": tracks.len(),
                 "duration": total.round_ties_even() as i64,
                 "progress": progress_percent(&progress, &durations),
                 "last_played": last_played,
+                "resources": crate::resources::list(&item_dir, &format!("{prefix}/{name}")),
             }));
         }
     }
@@ -392,7 +408,7 @@ pub fn media_detail(root: &Path, folder: &str) -> Option<Value> {
     Some(json!({
         "folder": folder,
         "type": media_kind(folder.split('/').next().unwrap_or("")),
-        "title": item_dir.file_name().map(|n| n.to_string_lossy().into_owned()),
+        "title": media_title(&item_dir),
         "tracks": tracks,
         "progress": read_progress(&item_dir),
     }))
@@ -935,6 +951,19 @@ pub(crate) mod tests {
         borrow_book_covers(&mut items, &books);
         let covers: Vec<&str> = items.iter().map(|i| i["cover_url"].as_str().unwrap()).collect();
         assert_eq!(covers, ["/ai-eng.png", "/agents.png", "/ddia.png", "", "/own.jpg", ""]);
+    }
+
+    #[test]
+    fn media_titles_come_from_title_txt_when_it_has_one() {
+        let (_tmp, root) = downloads();
+        for (saved, expected) in [
+            ("\u{feff}Course A: Why <b> & What?\r\nsecond line", "Course A: Why <b> & What?"),
+            (" \n", "Course A"),
+        ] {
+            write(&root.join("courses/Course A/title.txt"), saved);
+            assert_eq!(by_folder(scan_media(&root))["courses/Course A"]["title"], expected);
+            assert_eq!(media_detail(&root, "courses/Course A").unwrap()["title"], expected);
+        }
     }
 
     #[test]

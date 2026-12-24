@@ -6,6 +6,7 @@
 
 mod covers;
 mod library;
+mod resources;
 mod server;
 
 use std::path::{Path, PathBuf};
@@ -39,8 +40,7 @@ struct Tray {
 
 const REBUILD_LABEL: &str = "Rebuild library";
 
-// What --rebuild-library does, from the menu: updates an old layout and makes missing course
-// thumbnails. The item is disabled while it runs, so it can't start twice.
+// Updates an old layout, lists each course's PDFs and links, and makes missing course thumbnails. The item is disabled while it runs, so it can't start twice.
 fn rebuild_library(app: &AppHandle) {
     let tray = app.state::<Tray>();
     if !tray.rebuild.is_enabled().unwrap_or(true) {
@@ -53,6 +53,10 @@ fn rebuild_library(app: &AppHandle) {
     std::thread::spawn(move || {
         log::info!("Rebuilding {}", root.display());
         migrate(&app, &root);
+        let problems = resources::rebuild(&root);
+        if !problems.is_empty() {
+            notify(&app, &format!("Couldn't update the resources of: {}.", problems.join("; ")));
+        }
         let message = match covers::rebuild(&root, covers::find_ffmpeg().as_deref()) {
             Err(err) => err,
             Ok(done) if done.made == 0 && done.failed.is_empty() => "Library rebuilt. Every course already has a thumbnail.".to_string(),

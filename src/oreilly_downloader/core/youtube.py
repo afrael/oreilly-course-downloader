@@ -3,6 +3,8 @@ import os
 import urllib.parse
 from typing import Optional
 
+from .utils import PathManager
+
 YOUTUBE_HOSTS = ("youtube.com", "youtu.be")
 
 
@@ -43,5 +45,19 @@ def download_youtube(url: str, output_dir: str, resolution: str = "best", ffmpeg
     options = build_options(output_dir, resolution, ffmpeg_path)
     options["post_hooks"] = [saved.append]
     with yt_dlp.YoutubeDL(options) as ydl:
-        ydl.download([url])
-    return os.path.dirname(saved[0]) if saved else None
+        info = ydl.extract_info(url)
+    if not saved:
+        return None
+    course_dir = os.path.dirname(saved[0])
+
+    # For a playlist this is the playlist's title, which is also what names the folder.
+    if info and info.get("title"):
+        PathManager.save_title(course_dir, info["title"])
+
+        # Private and removed videos in a playlist are None.
+        videos = [
+            {"title": v.get("title") or "", "url": v.get("webpage_url") or ""}
+            for v in info.get("entries", [info]) if v
+        ]
+        PathManager.save_structure(course_dir, {f"Lesson 1: {info['title']}": {"Videos": videos}})
+    return course_dir

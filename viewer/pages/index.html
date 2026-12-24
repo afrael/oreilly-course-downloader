@@ -1024,6 +1024,28 @@
       cursor: pointer;
     }
 
+    .resource-link {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      color: var(--text-color);
+      font-size: 0.82rem;
+      text-decoration: none;
+      overflow-wrap: anywhere;
+    }
+
+    .resource-link:hover {
+      background-color: var(--card-hover-bg);
+      color: var(--accent-color);
+    }
+
+    .resource-link svg {
+      flex-shrink: 0;
+      opacity: 0.8;
+    }
+
     .related-books-grid {
       display: flex;
       flex-direction: column;
@@ -1506,6 +1528,11 @@
       course: `<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polygon points="10 8 16 12 10 16 10 8"></polygon></svg>`
     };
 
+    const RESOURCE_ICONS = {
+      pdf: `<svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" role="img" aria-label="PDF"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`,
+      link: `<svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" role="img" aria-label="Web link"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>`
+    };
+
     function typeInfo(item) {
       return ITEM_TYPES[item.type] || ITEM_TYPES.book;
     }
@@ -1519,7 +1546,11 @@
     // Folder names and tags can contain quotes, so inline onclick arguments go through
     // JSON.stringify (valid JS) and then HTML-escaping (valid inside a double-quoted attribute).
     function jsArg(value) {
-      return JSON.stringify(value)
+      return escapeHtml(JSON.stringify(value));
+    }
+
+    function escapeHtml(text) {
+      return String(text)
         .replace(/&/g, '&amp;')
         .replace(/"/g, '&quot;')
         .replace(/</g, '&lt;')
@@ -2363,16 +2394,16 @@
           <div class="drawer-book-hero">
             <div class="drawer-cover-wrapper">
               ${book.cover_url 
-                ? `<img class="drawer-cover-img" src="${book.cover_url}" alt="${book.title}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">`
+                ? `<img class="drawer-cover-img" src="${book.cover_url}" alt="${escapeHtml(book.title)}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">`
                 : ''
               }
               <div class="cover-fallback" style="${book.cover_url ? 'display:none;' : ''}">
-                <div class="cover-fallback-title">${book.title}</div>
+                <div class="cover-fallback-title">${escapeHtml(book.title)}</div>
                 <div class="cover-fallback-badge">${info.label}</div>
               </div>
             </div>
             <div class="drawer-hero-meta">
-              <div class="drawer-title" title="${book.title}">${book.title}</div>
+              <div class="drawer-title" title="${escapeHtml(book.title)}">${escapeHtml(book.title)}</div>
               <div class="drawer-author">${isBook ? (book.author || 'Unknown Author') : info.label}</div>
               ${book.categories.length > 0 ? `<div class="drawer-badge">${book.categories[0]}</div>` : ''}
             </div>
@@ -2468,6 +2499,20 @@
             </div>`}
           </div>
 
+          ${book.resources?.length > 0 ? `
+            <div class="drawer-section">
+              <span class="drawer-section-title">Resources</span>
+              <div>
+                ${book.resources.map(r => `
+                  <a class="resource-link" href="${escapeHtml(r.url)}" title="${escapeHtml(r.title)}" target="_blank" rel="noopener noreferrer">
+                    ${RESOURCE_ICONS[r.kind]}
+                    <span>${escapeHtml(r.title)}</span>
+                  </a>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
           ${related.length > 0 ? `
             <div class="drawer-section">
               <span class="drawer-section-title">Related Books</span>
@@ -2475,10 +2520,10 @@
                 ${related.map(r => `
                   <div class="related-item-card" onclick="store.dispatch({ type: 'SELECT_BOOK', payload: { folder: ${jsArg(r.folder)}, index: null } }); store.dispatch({ type: 'SET_DRAWER', payload: { open: true, folder: ${jsArg(r.folder)} } });">
                     <div class="related-cover">
-                      ${r.cover_url ? `<img class="related-cover-img" src="${r.cover_url}" alt="${r.title}">` : ''}
+                      ${r.cover_url ? `<img class="related-cover-img" src="${r.cover_url}" alt="${escapeHtml(r.title)}">` : ''}
                     </div>
                     <div class="related-info">
-                      <div class="related-title" title="${r.title}">${r.title}</div>
+                      <div class="related-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
                       <div class="related-author">${r.author || 'Unknown'}</div>
                     </div>
                   </div>
@@ -2560,6 +2605,9 @@
 
       // The shortcuts below use keys that a focused dropdown needs.
       if (e.target.tagName === 'SELECT') return;
+
+      // Enter on a focused link opens that link, not the selected book.
+      if (e.key === 'Enter' && e.target.tagName === 'A') return;
 
       // Shortcut help: '?'
       if (e.key === '?' && document.activeElement.id !== 'global-search' && document.activeElement.id !== 'add-tag-input') {
@@ -2659,7 +2707,7 @@
         items: [
           { label: 'Sort by', hint: 'Order of items in the library', options: optionsOf('sort-select'), ...preference('sort', 'SET_SORT') },
           { label: 'Library folder', hint: () => appInfo ? appInfo.folder : 'Unavailable', button: 'Choose folder…', action: 'choose-folder', waiting: 'Pick a folder in the window that just opened. It can be behind this one, so check the taskbar.' },
-          { label: 'Rebuild library', hint: 'Create missing course thumbnails and update an old folder layout. A notification says when it is done.', button: 'Rebuild', action: 'rebuild' }
+          { label: 'Rebuild library', hint: 'Create missing course thumbnails, list the PDFs and links in each course folder, and update an old folder layout. A notification says when it is done.', button: 'Rebuild', action: 'rebuild' }
         ]
       },
       {

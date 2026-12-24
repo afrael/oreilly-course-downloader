@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import pytest
@@ -73,6 +74,21 @@ def test_path_manager_course_dir():
     course_dir = PathManager.get_course_dir("downloads", "Kafka: Event Streaming?")
     expected = os.path.join("downloads", "Kafka- Event Streaming")
     assert course_dir == expected
+
+def test_save_title_keeps_the_original_and_never_overwrites(tmp_path):
+    PathManager.save_title(str(tmp_path), "Kafka: Event\n Streaming? " + "x" * 90)
+    title_file = tmp_path / "title.txt"
+    assert title_file.read_text(encoding="utf-8") == "Kafka: Event Streaming? " + "x" * 90 + "\n"
+    PathManager.save_title(str(tmp_path), "Other")
+    assert title_file.read_text(encoding="utf-8").startswith("Kafka")
+
+def test_save_structure_keeps_resources(tmp_path):
+    path = tmp_path / "course_structure.json"
+    PathManager.save_structure(str(tmp_path), {"B": {}, "A": {}})
+    assert list(json.loads(path.read_text(encoding="utf-8"))) == ["B", "A"]
+    path.write_text('{"Old": {}, "resources": [{"title": "Slides", "file": "s.pdf"}]}', encoding="utf-8")
+    PathManager.save_structure(str(tmp_path), {"New": {}})
+    assert json.loads(path.read_text(encoding="utf-8")) == {"New": {}, "resources": [{"title": "Slides", "file": "s.pdf"}]}
 
 def test_path_manager_profile_dir():
     assert PathManager.get_profile_dir("test_prof") == os.path.join(os.getcwd(), "test_prof")

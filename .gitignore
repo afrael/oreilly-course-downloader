@@ -13,6 +13,8 @@ env/
 
 # Pytest / Coverage
 .pytest_cache/
+# Folders that tests with a mocked output_dir write
+MagicMock/
 .coverage
 .coverage.*
 htmlcov/

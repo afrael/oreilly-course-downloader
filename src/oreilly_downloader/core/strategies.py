@@ -1,6 +1,5 @@
 import os
 import re
-import json
 from abc import ABC, abstractmethod
 from typing import Optional, Dict, Any
 from dataclasses import dataclass
@@ -157,9 +156,9 @@ class CourseStrategy(ContentStrategy):
         base_dir = os.path.join(context.downloader.output_dir, "courses")
         course_dir = PathManager.get_course_dir(base_dir, course.title)
         os.makedirs(course_dir, exist_ok=True)
+        PathManager.save_title(course_dir, course.title)
 
-        with open(os.path.join(course_dir, "course_structure.json"), "w", encoding="utf-8") as f:
-            json.dump(course.structure, f, indent=2)
+        PathManager.save_structure(course_dir, course.structure)
 
         context.downloader.download_course(
             course,
@@ -241,9 +240,9 @@ class AudiobookStrategy(ContentStrategy):
         base_dir = os.path.join(context.downloader.output_dir, "audiobooks")
         course_dir = PathManager.get_course_dir(base_dir, course.title)
         os.makedirs(course_dir, exist_ok=True)
+        PathManager.save_title(course_dir, course.title)
 
-        with open(os.path.join(course_dir, "course_structure.json"), "w", encoding="utf-8") as f:
-            json.dump(course.structure, f, indent=2)
+        PathManager.save_structure(course_dir, course.structure)
 
         context.downloader.download_course(
             course,

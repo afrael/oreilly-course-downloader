@@ -1,4 +1,5 @@
 import re
+import json
 import os
 import shutil
 from typing import Optional
@@ -191,6 +192,31 @@ class PathManager:
     @staticmethod
     def get_course_dir(base_dir: str, course_title: str) -> str:
         return os.path.join(base_dir, SanityUtils.sanitize_filename(course_title))
+
+    @staticmethod
+    def save_structure(course_dir: str, structure: dict) -> None:
+        """Writes course_structure.json, keeping the "resources" the offline library lists in it."""
+        path = os.path.join(course_dir, "course_structure.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                resources = json.load(f).get("resources")
+        except (OSError, ValueError, AttributeError):
+            resources = None
+        if resources:
+            structure = {**structure, "resources": resources}
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(structure, f, indent=2)
+
+    @staticmethod
+    def save_title(course_dir: str, title: str) -> None:
+        """Saves the original title, which the folder name can't always hold, for the offline library.
+
+        An existing title.txt is kept, so a title edited by hand is never overwritten.
+        """
+        path = os.path.join(course_dir, "title.txt")
+        if not os.path.exists(path):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(" ".join(title.split()) + "\n")
 
     @staticmethod
     def get_profile_dir(profile_name: str, base_dir: Optional[str] = None) -> str:

@@ -297,7 +297,7 @@ cargo test             # the server's tests
 
 - The app serves `downloads/` in this repo by default. Choose library folder… picks another one, and `OREILLY_LIBRARY_DIR` overrides the default.
 - It takes the first free port from 8000 to 8020, as the old `serve_library.py` did, so reading positions saved in the browser carry over.
-- Rebuild library creates a thumbnail for each course without one, as `oreilly-dl --rebuild-library` does (this needs FFmpeg). It also updates an old library layout. A notification says what it did.
+- Rebuild library creates a thumbnail for each course without one, as `oreilly-dl --rebuild-library` does (this needs FFmpeg). It also lists the PDFs and `.url` shortcuts in each course folder as the course's resources, and updates an old library layout. A notification says what it did.
 - Started at login, it stays in the tray. Started by hand (or a second time), it opens the library.
 - The macOS build hasn't run yet. A locally built app should open without signing, because macOS only quarantines downloaded apps.
 - Libraries made by older versions keep books in `books/data/`. The app moves them to `books/` on its next start, and the downloader won't run until it has. Old copies of `index.html`, `player.html`, `serve_library.py` and `start_library.*` in `books/` can be deleted.
